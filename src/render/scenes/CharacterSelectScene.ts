@@ -15,8 +15,11 @@ import { characterSelectLayout } from '../ui/characterSelectLayout';
 import { controlModeLabel, matchControls } from '../ui/matchControls';
 import { moveRosterCursor, rosterDifficultyDirection } from '../ui/rosterNavigation';
 import { VoiceSubtitles } from '../ui/VoiceSubtitles';
-import { ROLE_PLAYSTYLES, roleChoiceLines } from '../ui/rolePlaystyles';
+import { fighterBrief } from '../ui/fighterBrief';
+import { comboFor } from '../ui/comboPractice';
 import { practicesFor } from '../ui/rolePractice';
+import { PortPicker } from '../ui/PortPicker';
+import { portAvailable, portFight } from '../ui/portFlow';
 import type { FightSceneData, GameMode } from './FightScene';
 
 interface Data extends PresentationData {
@@ -25,16 +28,24 @@ interface Data extends PresentationData {
   mode: GameMode;
   difficulty?: Difficulty;
   tutorial?: boolean;
+  practice?: boolean;
+  portSelect?: boolean;
   controlModes?: ControlModes;
 }
 
 const DIFFICULTIES: Difficulty[] = ['easy', 'normal', 'hard'];
 const DIFF_LABEL: Record<Difficulty, string> = { easy: '简单 EASY', normal: '普通 NORMAL', hard: '困难 HARD' };
-const PLAYER_COLORS = [0xe63946, 0xf4a261] as const;
+const PLAYER_COLORS = [0xff5464, 0x49cce8] as const;
 const IDS = Object.keys(characters);
 
 function updateText(target: Phaser.GameObjects.Text, value: string): void {
   if (target.text !== value) target.setText(value);
+}
+
+function fitPanelText(target: Phaser.GameObjects.Text, value: string): void {
+  updateText(target, value);
+  const scale = Math.min(1, ui(201) / Math.max(1, target.width));
+  if (target.scaleX !== scale) target.setScale(scale);
 }
 
 function representativeSkills(id: string, count = 2): string {
@@ -49,6 +60,7 @@ function representativeSkills(id: string, count = 2): string {
 /** Two large current picks stay readable while the lightweight roster remains visible below. */
 export class CharacterSelectScene extends Phaser.Scene {
   private entryData: Partial<Data> = {};
+  private port: PortPicker | null = null;
   private ready = false;
   private step = new FixedStep();
   private mode: GameMode = 'versus';
@@ -65,6 +77,7 @@ export class CharacterSelectScene extends Phaser.Scene {
   private controlModes: ControlModes = ['simple', 'simple'];
   private modesText!: Phaser.GameObjects.Text;
   private diffText: Phaser.GameObjects.Text | null = null;
+  private comboButton!: Phaser.GameObjects.Text;
   private portraits: [Phaser.GameObjects.Sprite | null, Phaser.GameObjects.Sprite | null] = [null, null];
   private portraitAssets: [string, string] = ['', ''];
   private unavailable!: [Phaser.GameObjects.Text, Phaser.GameObjects.Text];
@@ -79,6 +92,7 @@ export class CharacterSelectScene extends Phaser.Scene {
 
   init(data: Data): void {
     this.entryData = { ...data };
+    this.port = null;
     this.ready = false;
     adoptPresentation(this.registry, data);
     const modes = data?.controlModes ?? getInputHub().controlModes;
@@ -113,16 +127,28 @@ export class CharacterSelectScene extends Phaser.Scene {
     }
     sfx().resume();
     sfx().playMusic('menu');
-    new VoiceSubtitles(this, 100);
+    if (this.entryData.portSelect && profile.art === 'anime' && portAvailable()) {
+      this.port = new PortPicker(this, IDS[this.cursor[0]]!, run => {
+        this.ready = false;
+        this.scene.start('Preload', portFight(run, profile, getInputHub().controlModes));
+      }, () => {
+        this.ready = false;
+        this.scene.start('Title', profile);
+      });
+      this.step = new FixedStep();
+      this.ready = true;
+      return;
+    }
+    new VoiceSubtitles(this, 99);
     this.step = new FixedStep();
     const twoRows = this.layout.rosterRows > 1;
     const threeRows = this.layout.rosterRows > 2;
-    const sub = this.mode === 'versus'
+    const sub = this.entryData.practice ? '选一个角色，按确认进入练习目录。对手会随练习自动安排。' : this.mode === 'versus'
       ? 'P1 / P2 各自选择并锁定 · 可选相同角色 · 手柄 X / Start 确认，A 取消'
       : this.mode === 'cpu'
         ? 'P1 先选自己，再选 CPU · 手柄 X / Start 确认，A 取消'
         : 'P1 先选自己，再选木桩 · 手柄 X / Start 确认，A 取消';
-    drawPanel(this, 'CROSSOVER SELECT', sub);
+    drawPanel(this, this.mode === 'cpu' ? '人机对战' : this.mode === 'versus' ? '双人对战' : this.entryData.practice ? '角色练习' : this.tutorial ? '新手引导' : '自由训练', sub);
 
     const glow = this.add.graphics().setDepth(1);
     glow.fillStyle(0x79d7ff, 0.08).fillCircle(SCREEN_W / 2, ui(threeRows ? 152 : 196), ui(threeRows ? 52 : 96));
@@ -152,22 +178,20 @@ export class CharacterSelectScene extends Phaser.Scene {
         PLAYER_COLORS[player], 0.9,
       ).setOrigin(0).setDepth(3);
       const portraitX = player === 0 ? panel.x + 86 : panel.x + panel.width - 86;
-      const textX = player === 0 ? panel.x + 170 : panel.x + panel.width - 170;
+      const textX = player === 0 ? panel.x + 155 : panel.x + panel.width - 155;
       const originX = player === 0 ? 0 : 1;
       names.push(this.add.text(ui(textX), ui(panel.y + (threeRows ? 9 : 14)), '', {
         fontFamily: UI.font, fontSize: font(threeRows ? 22 : twoRows ? 24 : 26), color: player === 0 ? UI.p1 : UI.p2, fontStyle: 'bold',
       }).setOrigin(originX, 0).setDepth(5));
       taglines.push(this.add.text(ui(textX), ui(panel.y + (threeRows ? 39 : 46)), '', {
-        fontFamily: UI.font, fontSize: font(threeRows ? 12 : twoRows ? 13 : 11), color: UI.text, align: player === 0 ? 'left' : 'right',
-        wordWrap: { width: ui(185) }, maxLines: 2,
+        fontFamily: UI.font, fontSize: font(threeRows ? 12 : 13), color: UI.text, align: player === 0 ? 'left' : 'right',
       }).setOrigin(originX, 0).setDepth(5));
-      skills.push(this.add.text(ui(textX), ui(panel.y + (threeRows ? 73 : twoRows ? 87 : 78)), '', {
-        fontFamily: UI.font, fontSize: font(threeRows ? 10 : twoRows ? 11 : 10), color: UI.accent, align: player === 0 ? 'left' : 'right',
-        wordWrap: { width: ui(185), useAdvancedWrap: true }, maxLines: threeRows ? 1 : twoRows ? 2 : 6,
+      skills.push(this.add.text(ui(textX), ui(panel.y + (threeRows ? 66 : twoRows ? 79 : 73)), '', {
+        fontFamily: UI.font, fontSize: font(threeRows ? 10 : twoRows ? 11 : 13), color: '#e1edf3', align: player === 0 ? 'left' : 'right',
+        lineSpacing: ui(5),
       }).setOrigin(originX, 0).setDepth(5));
-      weaknesses.push(this.add.text(ui(textX), ui(panel.y + 151), '', {
-        fontFamily: UI.font, fontSize: font(10), color: '#b6bdc6', align: player === 0 ? 'left' : 'right',
-        wordWrap: { width: ui(185) }, maxLines: 1,
+      weaknesses.push(this.add.text(ui(textX), ui(panel.y + 142), '', {
+        fontFamily: UI.font, fontSize: font(12), color: UI.title, align: player === 0 ? 'left' : 'right',
       }).setOrigin(originX, 0).setDepth(5).setVisible(!twoRows));
       unavailable.push(this.add.text(ui(portraitX), ui(panel.y + (threeRows ? 58 : twoRows ? 71 : 94)), '界面图不可用', {
         fontFamily: UI.font, fontSize: font(13), color: UI.dim, align: 'center',
@@ -233,12 +257,21 @@ export class CharacterSelectScene extends Phaser.Scene {
     this.modesText = this.add.text(SCREEN_W / 2, ui(this.layout.controlsY), '', {
       fontFamily: UI.font, fontSize: font(twoRows ? 11 : 12), color: UI.text, align: 'center', lineSpacing: ui(3),
     }).setOrigin(0.5, 0).setDepth(7);
-    const practiceButton = this.add.text(SCREEN_W / 2, ui(threeRows ? 193 : twoRows ? 235 : 264), 'F2 学玩家三招', {
+    const practiceButton = this.add.text(SCREEN_W / 2, ui(threeRows ? 193 : twoRows ? 220 : 245), 'F2   练三招', {
       fontFamily: UI.font, fontSize: font(12), color: UI.title, backgroundColor: '#152938', padding: { x: ui(8), y: ui(4) },
     }).setOrigin(0.5, 0).setDepth(8).setInteractive({ useHandCursor: true });
     practiceButton.on('pointerdown', () => this.startRolePractice());
+    this.comboButton = this.add.text(SCREEN_W / 2, ui(threeRows ? 217 : twoRows ? 247 : 276), 'F3   练连招', {
+      fontFamily: UI.font, fontSize: font(12), color: '#0c1c25', fontStyle: 'bold', backgroundColor: UI.title, padding: { x: ui(10), y: ui(5) },
+    }).setOrigin(0.5).setDepth(8).setInteractive({ useHandCursor: true });
+    this.comboButton.on('pointerdown', () => this.startRolePractice(true));
+    this.input.keyboard?.addCapture('F2,F3');
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.input.keyboard?.removeCapture('F2,F3'));
+    this.input.keyboard?.on('keydown-F3', (event: KeyboardEvent) => {
+      if (!event.repeat && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) this.startRolePractice(true);
+    });
     this.input.keyboard?.on('keydown-F2', (event: KeyboardEvent) => {
-      if (!event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) this.startRolePractice();
+      if (!event.repeat && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) this.startRolePractice();
     });
     getInputHub().flush();
     this.ready = true;
@@ -251,6 +284,11 @@ export class CharacterSelectScene extends Phaser.Scene {
     const hub = getInputHub();
     for (let i = 0; i < steps; i++) {
       const edges = hub.edges();
+      if (this.port) {
+        this.port.update(edges);
+        if (!this.ready) return;
+        continue;
+      }
       if (this.countdown >= 0) {
         if (this.cancelCountdown(edges)) continue;
         if ((edges.p1 | edges.p2) & Btn.Start) { this.selectionWait = 0; this.start(); return; }
@@ -272,6 +310,7 @@ export class CharacterSelectScene extends Phaser.Scene {
       if (this.mode === 'versus') this.handleVersus(edges);
       else this.handleSolo(edges);
     }
+    if (this.port) return;
     this.draw();
   }
 
@@ -307,6 +346,7 @@ export class CharacterSelectScene extends Phaser.Scene {
     }
     this.moveCursor(player, bits);
     if (bits & (Btn.A | Btn.Start)) {
+      if (this.entryData.practice) { this.startRolePractice(); return; }
       this.lockPlayer(player);
       if (player === 1) this.countdown = 45;
     }
@@ -356,6 +396,7 @@ export class CharacterSelectScene extends Phaser.Scene {
     if (this.mode === 'versus' || this.countdown >= 0) return;
     const player = this.locked[0] ? 1 : 0;
     this.cursor[player] = index;
+    if (this.entryData.practice) { this.startRolePractice(); return; }
     this.lockPlayer(player);
     if (player === 1) this.countdown = 45;
     this.draw();
@@ -384,12 +425,13 @@ export class CharacterSelectScene extends Phaser.Scene {
     this.scene.start('Preload', data);
   }
 
-  private startRolePractice(): void {
+  private startRolePractice(combo = false): void {
     if (!this.ready || this.countdown >= 0) return;
-    const id = IDS[this.cursor[0]]!, practice = practicesFor(id)[0];
+    const id = IDS[this.cursor[0]]!, practice = combo ? comboFor(id) : practicesFor(id)[0];
     if (!practice) return;
     this.scene.start('Preload', { p1: id, p2: practice.opponent, mode: 'training', tutorial: false,
-      rolePractice: 'directory', controlModes: matchControls('training', this.controlModes), ...readPresentation(this.registry) } satisfies FightSceneData);
+      practiceOrigin: { mode: this.mode, p2: IDS[this.cursor[1]]!, difficulty: this.difficulty, tutorial: this.tutorial, controlModes: this.controlModes, practice: !!this.entryData.practice },
+      rolePractice: combo ? practice.id : 'directory', controlModes: matchControls('training', this.controlModes), ...readPresentation(this.registry) } satisfies FightSceneData);
   }
 
   private refreshPlayer(player: 0 | 1): void {
@@ -408,7 +450,7 @@ export class CharacterSelectScene extends Phaser.Scene {
         this.portraits[player] = portrait;
       } else if (this.portraitAssets[player] !== identity) portrait.setTexture(art.key, art.frame);
       portrait.setVisible(true).setFlipX(player === 1);
-      portrait.setScale(Math.min(ui(142) / Math.max(1, portrait.width), ui(threeRows ? 100 : twoRows ? 126 : 154) / Math.max(1, portrait.height)));
+      portrait.setScale(Math.min(ui(130) / Math.max(1, portrait.width), ui(threeRows ? 100 : twoRows ? 126 : 174) / Math.max(1, portrait.height)));
       this.portraitAssets[player] = identity;
       this.unavailable[player].setVisible(false);
     } else {
@@ -417,19 +459,25 @@ export class CharacterSelectScene extends Phaser.Scene {
       this.unavailable[player].setVisible(true);
     }
     updateText(this.names[player], def.name);
-    const style = ROLE_PLAYSTYLES[id];
-    updateText(this.taglines[player], style?.win ?? def.tagline ?? '打法定位待配置');
     const keys = getInputHub().keyConfig;
     const mode = player === 0 ? this.controlModes[0] : this.mode === 'versus' ? this.controlModes[1] : 'classic';
-    updateText(this.skills[player], style && !twoRows ? roleChoiceLines(def, keys[player === 0 ? 'p1' : 'p2'], mode, player === 0 ? 1 : -1).join('\n') : representativeSkills(id, threeRows ? 1 : 2));
-    updateText(this.weaknesses[player], style ? `留意：${style.weakness}` : '');
+    const brief = fighterBrief(def, keys[player === 0 ? 'p1' : 'p2'], mode, player === 0 ? 1 : -1,
+      player === 0 || this.mode === 'versus' ? 'player' : this.mode === 'cpu' ? 'cpu' : 'dummy');
+    fitPanelText(this.taglines[player], brief.title);
+    fitPanelText(this.skills[player], brief.lines.length && !twoRows ? brief.lines.join('\n') : representativeSkills(id, threeRows ? 1 : 2));
+    fitPanelText(this.weaknesses[player], brief.footer);
     const owner = player === 0 ? 'P1' : this.mode === 'versus' ? 'P2' : this.mode === 'cpu' ? 'CPU' : '木桩';
-    updateText(this.lockLabels[player], `${owner} ${this.locked[player] ? '✓ 已锁定' : '选择中'}`);
+    updateText(this.lockLabels[player], this.entryData.practice && player === 1 ? '练习对手' : `${owner} ${this.locked[player] ? '✓ 已锁定' : '选择中'}`);
   }
 
   private draw(): void {
+    if (this.entryData.practice) {
+      const opponent = practicesFor(IDS[this.cursor[0]]!)[0]?.opponent;
+      if (opponent && IDS.includes(opponent)) this.cursor[1] = IDS.indexOf(opponent);
+    }
     this.refreshPlayer(0);
     this.refreshPlayer(1);
+    this.comboButton.setVisible(this.countdown < 0 && !!comboFor(IDS[this.cursor[0]]!));
     const graphics = this.cursorGfx;
     graphics.clear();
     for (const player of [0, 1] as const) {
@@ -455,7 +503,7 @@ export class CharacterSelectScene extends Phaser.Scene {
       const difficultyHint = this.layout.rosterRows > 1 ? keyLabel(keys.p1.D) : `↑↓ / ${keyLabel(keys.p1.D)}`;
       updateText(this.diffText, `CPU 难度：${DIFF_LABEL[this.difficulty]}   ·   ${difficultyHint} / 手柄 B / 点击切换`);
     }
-    const p2Mode = this.mode === 'versus' ? `P2 ${controlModeLabel(this.controlModes[1])}` : '对手 经典操作';
+    const p2Mode = this.mode === 'versus' ? `P2 ${controlModeLabel(this.controlModes[1])} · ` : '';
     const controlsHint = this.mode === 'versus'
       ? `${keyLabel(keys.p1.C)} / ${keyLabel(keys.p2.C)} 各自切换操作`
       : `${keyLabel(keys.p1.C)} 切换P1操作`;
@@ -466,7 +514,7 @@ export class CharacterSelectScene extends Phaser.Scene {
       return `${player.toUpperCase()} ${directions} 选人 · ${keyLabel(bind.A)} 确认 / ${keyLabel(bind.B)} 取消`;
     };
     updateText(this.modesText,
-      `P1 ${controlModeLabel(this.controlModes[0])} · ${p2Mode} · ${controlsHint}（手柄 Y）\n`
+      `P1 ${controlModeLabel(this.controlModes[0])} · ${p2Mode}${controlsHint}（手柄 Y）\n`
       + (this.mode === 'versus' ? `${selectionHint('p1')}     ${selectionHint('p2')}` : `${selectionHint('p1')} · Enter 确认 · 取消锁定后可返回`),
     );
   }

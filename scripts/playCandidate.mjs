@@ -7,17 +7,20 @@ import { openLocalUrl } from './openLocalUrl.mjs';
 
 const releaseIndex = process.argv.indexOf('--release');
 const release = releaseIndex < 0 ? 'candidate-0912' : process.argv[releaseIndex + 1];
-if (!['candidate-0912', 'candidate-0913', 'candidate-0914', 'candidate-0915', 'candidate-0922', 'candidate-crossover-0922', 'candidate-roster-1003', 'classic-1', 'classic-2'].includes(release)) throw new Error('Unknown local candidate release.');
+if (!['local-pc', 'portable-pc', 'candidate-0912', 'candidate-0913', 'candidate-0914', 'candidate-0915', 'candidate-0922', 'candidate-crossover-0922', 'candidate-roster-1003', 'classic-1', 'classic-2'].includes(release)) throw new Error('Unknown local candidate release.');
 const full = process.argv.includes('--full');
 if (full && release === 'candidate-0912') throw new Error('--full requires a complete candidate release.');
 const releasePaths = { 'candidate-0922': '操作演出-0922/playable', 'classic-1': '操作演出-0922/baseline/v1', 'candidate-0915': '加载提速-0915/playable', 'candidate-0914': '声音修复-0914/candidate' };
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const crossoverRoot = resolve(process.env.OPF_CROSSOVER_ROOT ?? 'D:/one-piece-fighter-crossover-0922');
-const externalPaths = { 'candidate-crossover-0922': resolve(crossoverRoot, 'playable'),
+const crossoverRoot = resolve(process.env.OPF_CROSSOVER_ROOT ?? resolve(projectRoot, '../one-piece-fighter-crossover-0922'));
+releasePaths['local-pc'] = 'duel-1213/playable/site';
+const externalPaths = { 'portable-pc': resolve(projectRoot, 'site'), 'candidate-crossover-0922': resolve(crossoverRoot, 'playable'),
   'candidate-roster-1003': resolve(crossoverRoot, 'roster-0929/playable'), 'classic-2': resolve(crossoverRoot, 'baseline/v2') };
 const root = externalPaths[release] ?? resolve(projectRoot, '.local-releases', releasePaths[release] ?? release);
 const portIndex = process.argv.indexOf('--port');
 const defaultPorts = { 'candidate-roster-1003': 4184, 'candidate-crossover-0922': 4182, 'classic-2': 4183, 'candidate-0922': 4180, 'classic-1': 4181, 'candidate-0915': 4179, 'candidate-0914': 4178, 'candidate-0913': 4177 };
+const upgraded = release === 'local-pc' || release === 'portable-pc';
+defaultPorts['local-pc'] = defaultPorts['portable-pc'] = 4347;
 const port = portIndex < 0 ? defaultPorts[release] ?? 4176 : Number(process.argv[portIndex + 1]);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid local port.');
 const origin = `http://127.0.0.1:${port}`;
@@ -68,16 +71,26 @@ try {
   await verifyLocation(root);
   await snapshot(root);
   if (!files.has('index.html')) throw new Error('Missing candidate index');
+  if (upgraded) {
+    const report = JSON.parse(await readFile(resolve(root, '../package-report.json'), 'utf8'));
+    if (report.kind !== 'local-pc-playtest' || report.fileCount !== files.size || report.files.length !== files.size
+        || new Set(report.files.map(item => item.file)).size !== files.size
+        || report.files.some(item => files.get(item.file)?.hash !== item.sha256 || files.get(item.file)?.size !== item.bytes)) {
+      throw new CandidateBoundaryError('本地游戏包与验收清单不一致，请保留现有文件并重新构建候选包。');
+    }
+  }
   // Static public files have stable names, so the complete bundle owns the identity.
   identity = hash(JSON.stringify([...files].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)));
 } catch (error) {
-  console.error(error instanceof CandidateBoundaryError ? error.message : '新版候选尚未构建或无法完整读取。旧可玩版可运行 node scripts/playLocal.mjs 启动。');
+  console.error(error instanceof CandidateBoundaryError ? error.message : upgraded
+    ? '无法完整读取游戏包。请先完整解压，保留 site 和 package-report.json，再双击开始游戏。'
+    : '新版候选尚未构建或无法完整读取。旧可玩版可运行 node scripts/playLocal.mjs 启动。');
   process.exit(1);
 }
 const indexHash = files.get('index.html').hash;
 
 function openCandidate() {
-  const label = release === 'classic-1' ? '冻结1.0完整动漫版' : release === 'classic-2' ? '冻结2.0完整动漫版' : full ? '完整动漫候选' : '新版限定动作样板';
+  const label = upgraded ? '七人对战 · 电脑版' : release === 'classic-1' ? '冻结1.0完整动漫版' : release === 'classic-2' ? '冻结2.0完整动漫版' : full ? '完整动漫候选' : '新版限定动作样板';
   console.log(`${label}：${url}`);
   console.log('保留此窗口；按 Ctrl+C 停止本地服务。此入口不会构建、安装依赖或发布。');
   if (process.argv.includes('--no-open')) return;

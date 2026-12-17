@@ -56,6 +56,8 @@ export const ANY_ATTACK = Btn.A | Btn.B | Btn.C | Btn.D;
 export interface InputFrame {
   readonly p1: number;
   readonly p2: number;
+  /** A physical key was released and pressed again between adjacent samples of the same bit. */
+  readonly repressed?: readonly [number, number];
 }
 
 /** 姿态：决定默认受击框与可用招式。 */

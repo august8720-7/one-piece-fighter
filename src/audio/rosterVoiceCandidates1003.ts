@@ -1,5 +1,6 @@
 import candidate from './rosterVoiceCandidates1003.json';
 import type { CueCatalog, CueRequest, FightAudioEvent } from './audioTypes';
+import { withNonvoicePolicy1020 } from './nonvoicePolicy1020';
 
 const runtimeCues = candidate.runtime.cues as unknown as CueCatalog;
 const characterIds = new Set(Object.values(runtimeCues).map(cue => cue.characterId).filter((id): id is string => !!id));
@@ -20,7 +21,7 @@ export function rosterVoicePreviewEnabled(
 }
 
 export function withRosterVoiceCandidates(catalog: CueCatalog, enabled = rosterVoicePreviewEnabled(), requested = rosterVoicePreviewCharacters()): CueCatalog {
-  if (!enabled) return catalog;
+  if (!enabled) return withNonvoicePolicy1020(catalog);
   // The explicit legacy enabled=true helper still permits its sole reviewed clip.
   // Unheard entries always require actual participant ids, never this fallback.
   const selected = new Set(requested.length ? requested : [candidate.characterId]);
@@ -34,7 +35,7 @@ export function withRosterVoiceCandidates(catalog: CueCatalog, enabled = rosterV
       transcript: candidate.original, source: candidate.sourceUrl,
       note: 'Native audio model reviewed this exact clip; local select preview only, not a named move or human audition.',
   };
-  return result;
+  return withNonvoicePolicy1020(result);
 }
 
 export function rosterCandidateLine(file: string, enabled = rosterVoicePreviewEnabled()) {

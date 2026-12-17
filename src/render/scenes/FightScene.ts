@@ -1,7 +1,7 @@
 import { VoiceSubtitles } from '../ui/VoiceSubtitles';
 import type { ControlModes } from '@core/index';
 import { matchControls } from '../ui/matchControls';
-import { SkillBar } from '../hud/SkillBar';
+import { SkillBar, SkillClicks } from '../hud/SkillBar';
 import { Gear5Hud } from '../hud/Gear5Hud';
 import { FightOpeningSpeech } from '../ui/fightOpeningSpeech1017';
 import { Gear5PracticeCoach } from '../ui/gear5PracticeCoach';
@@ -19,6 +19,7 @@ import {
   type FighterDef,
   type FighterState,
   type HitEvent,
+  type InputFrame,
   type ProjectileState,
   type WorldState,
 } from '@core/index';
@@ -28,10 +29,11 @@ import { getInputHub } from '@input/InputHub';
 import { captureTrainingInput } from '@input/trainingBuffer';
 import { Btn } from '@core/index';
 import { Cpu } from '../../ai/cpu';
-import { Dummy } from '../../ai/dummy';
+import { Dummy, type DummyMode } from '../../ai/dummy';
 import type { Difficulty } from '../../ai/types';
 import { characterAi } from '@characters/index';
 import { FixedStep } from '../FixedStep';
+import { MotionPresentation } from '../motionPresentation';
 import { DebugOverlay } from '../DebugOverlay';
 import { FighterView } from '../FighterView';
 import { Hud } from '../hud/Hud';
@@ -46,16 +48,21 @@ import { MenuList, UI } from '../ui/MenuList';
 import { p1MoveHint, sampleControlHint } from '../ui/controlHint';
 import { MoveListPanel } from '../ui/MoveListPanel';
 import { TutorialCoach, tutorialDismissed } from '../ui/TutorialCoach';
-import { cpuChallengeData, pauseEntries, type PauseAction } from '../ui/fightNavigation';
+import { cpuChallengeData, pauseEntries, returnToSelection, type PauseAction } from '../ui/fightNavigation';
 import { ANIME_CHARACTERS, ANIME_ERRORS, SPRITE_KEYS, SPRITE_SOURCES, hasPresentationFrame, gear5AssetIssues, animeCharacterPresentation, type AnimeCharacterAsset, type AnimeCharacterAssets, type SpriteKeys } from '../assets';
 import { AnimeSampleController, SAMPLE_DUMMY_LABELS, createSampleFighter, resetSampleRound, sampleCapabilities, sampleHoldPose, sampleMoveIssues, sampleResetReason, validateSampleCoverage } from '../anime/sampleMode';
 import type { ResultData } from './ResultScene';
-import { adoptPresentation, presentationLabel, type PresentationData } from '../presentation';
+import { adoptPresentation, presentationLabel, readPresentation, type PresentationData } from '../presentation';
+import { CombatDock } from '../hud/CombatDock';
 import { evaluateAnimeEntry } from '../anime/entryGate';
 import { DiagnosticsPanel } from '../ui/DiagnosticsPanel';
 import { fitFightFraming, unionFightBounds, type FightBounds, type FightFraming } from '../fightFraming';
 import { RolePracticeCoach, type RolePracticeAction } from '../ui/RolePracticeCoach';
-import { RolePracticeSession, practiceById, practicesFor } from '../ui/rolePractice';
+import { type RolePracticeSession, practiceById } from '../ui/rolePractice';
+import { createPractice, drillById, trainingChoices } from '../ui/comboPractice';
+import { newMatchReport, recordContacts } from '../ui/matchReport';
+import type { Run } from '../ui/portRun';
+import { portSelection, settlePort, settleSpar } from '../ui/portFlow';
 import { ROLE_PLAYSTYLES } from '../ui/rolePlaystyles';
 
 export type GameMode = 'versus' | 'cpu' | 'training';
@@ -70,11 +77,22 @@ export interface FightSceneData extends PresentationData {
   tutorial?: boolean;
   /** A stable tactical exercise id, or directory. Separate from the basic tutorial. */
   rolePractice?: string;
+  portRun?: Run;
+  portSpar?: boolean;
+  practiceOrigin?: { mode: GameMode; p2: string; difficulty: Difficulty; tutorial: boolean; controlModes: ControlModes; practice?: boolean };
   controlModes?: ControlModes;
+}
+
+function setOpponentInput(input: InputFrame, p2: number): InputFrame {
+  const tap = input.repressed?.[0];
+  return tap ? { p1: input.p1, p2, repressed: [tap, 0] } : { p1: input.p1, p2 };
 }
 
 /** 地面在屏幕中的 y（像素）。 */
 const GROUND_SCREEN_Y = SCREEN_H - ui(80);
+const DUMMY_NAMES: Record<DummyMode, string> = {
+  stand: '站立', crouch: '蹲下', jump: '跳跃', block: '防御', tech: '受身', attack: '进攻', random: '随机', human: '双人',
+};
 
 interface SampleSelection {
   fighters: [FighterDef, FighterDef] | null;
@@ -160,11 +178,13 @@ export class FightScene extends Phaser.Scene {
   private worldLayer!: Phaser.GameObjects.Container;
   private worldFraming: FightFraming | undefined;
   private framingFrame = 0;
+  private readonly motion = new MotionPresentation();
   private effectsCameraX = 0;
   private stage!: Marineford;
   private debug!: DebugOverlay;
   private hud!: Hud;
   private skillBar!: SkillBar;
+  private readonly skillClicks = new SkillClicks();
   private gear5Hud!: Gear5Hud;
   private openingSpeech: FightOpeningSpeech | null = null;
   private openingSkip = false;
@@ -178,6 +198,11 @@ export class FightScene extends Phaser.Scene {
   private useSprites = true;
   private mode: GameMode = 'versus';
   private data_!: FightSceneData;
+  private report = newMatchReport();
+  private dock: CombatDock | null = null;
+  private versionLabel: Phaser.GameObjects.Text | null = null;
+  private portFrames = 0;
+  private resultRequested = false;
   private dummy = new Dummy();
   private cpu: Cpu | null = null;
   private trainingText!: Phaser.GameObjects.Text;
@@ -409,9 +434,18 @@ export class FightScene extends Phaser.Scene {
     const controls = matchControls(this.mode, this.data_.controlModes ?? getInputHub().controlModes, sampleRequested);
     this.data_.controlModes = controls;
     getInputHub().useMatchControls(controls);
-    this.sim = new FightSim(
-      this.mode === 'training' ? { p1, p2, seed: 1, introFrames: 0, roundTime: -1, controlModes: controls, gear5Enabled } : { p1, p2, seed: 1, controlModes: controls, gear5Enabled },
-    );
+    this.portFrames = 0;
+    const port = data.portRun;
+    if (port && (this.mode !== 'cpu' || !animeRequested || sampleRequested ||
+      port.hero !== p1.id || port.foes[port.wins] !== p2.id)) {
+      this.scene.start('Title', profile);
+      return;
+    }
+    this.sim = new FightSim({
+      p1, p2, seed: 1, controlModes: controls, gear5Enabled,
+      ...(this.mode === 'training' ? { introFrames: 0, roundTime: -1 }
+        : port ? { roundsToWin: 1, introFrames: 80, roundTime: 99 } : {}),
+    });
     if (this.mode === 'training') this.sim.training = { infiniteHp: true, infiniteMeter: true };
     getInputHub().flush();
     this.stage = new Marineford(this, GROUND_SCREEN_Y, animeRequested ? 'anime' : 'classic');
@@ -422,6 +456,7 @@ export class FightScene extends Phaser.Scene {
     this.worldLayer.add(this.practiceMarker);
     this.worldFraming = undefined;
     this.framingFrame = this.sim.state.frame;
+    this.motion.reset();
     this.effectsCameraX = this.sim.state.cameraX;
     this.gfx = this.add.graphics();
     this.worldLayer.add(this.gfx);
@@ -455,10 +490,28 @@ export class FightScene extends Phaser.Scene {
     this.prevInstances = [-1, -1];
     this.prevSegments = [null, null];
     this.prevMoveIds = [null, null];
-    this.hud = new Hud(this, [p1.name, p2.name], [[], []], animeRequested ? 'anime' : 'classic', [p1.id, p2.id], controls);
+    this.resultRequested = false;
+    this.hud = new Hud(this, [p1.name, p2.name], [[], []], animeRequested ? 'anime' : 'classic', [p1.id, p2.id], controls, () => {
+      if (this.paused || this.settingsOverlay || this.moveList?.visible) return;
+      if (this.openingSpeech?.active) this.openingSkip = true;
+      else if (this.sim.state.phase === 'match_end') this.resultRequested = true;
+    });
     this.subtitles = new VoiceSubtitles(this, 90);
 
-    this.skillBar = new SkillBar(this, controls);
+    this.skillClicks.clear();
+    this.report = newMatchReport();
+    this.skillBar = new SkillBar(this, controls, (side, slot) => {
+      if (this.ready && !this.paused && !this.settingsOverlay && !this.roleCoach?.blocksSimulation &&
+        !this.moveList?.visible && !this.openingSpeech?.active && this.sim.state.phase === 'fight') {
+        this.skillClicks.press(side, slot);
+      }
+    }, this.mode !== 'versus', () => {
+      if (!this.paused && !this.settingsOverlay && !this.moveList?.visible && !this.roleCoach?.blocksSimulation) this.toggleMoveList();
+    });
+    this.dock = this.mode === 'cpu' && animeRequested && !sampleRequested ? new CombatDock(this, this.skillBar, controls[0],
+      port ? port.wins + 1 : 0,
+      () => this.ready && !this.paused && !this.settingsOverlay && !this.moveList?.visible && !this.openingSpeech?.active,
+      () => this.toggleMoveList()) : null;
     this.gear5Hud = new Gear5Hud(this);
     this.debug = new DebugOverlay(this, false, this.worldLayer);
 
@@ -475,6 +528,11 @@ export class FightScene extends Phaser.Scene {
       fontFamily: UI.mono, fontSize: font(10), color: '#afc4cd',
     }).setDepth(52).setInteractive({ useHandCursor: true });
     version.on('pointerdown', () => { if (!this.paused) this.togglePause(); this.diagnostics.open(); });
+    this.versionLabel = version;
+    if (!sampleRequested) {
+      version.setVisible(false).setDepth(204);
+      this.muteText.setVisible(false).setDepth(204);
+    }
 
     this.controlText = this.add
       .text(
@@ -487,22 +545,23 @@ export class FightScene extends Phaser.Scene {
       )
       .setOrigin(0.5, 0)
       .setDepth(52);
-    if (controls.includes('simple')) this.controlText.setVisible(false);
+    if (controls.includes('simple') || this.dock) this.controlText.setVisible(false);
     this.trainingText = this.add
-      .text(SCREEN_W / 2, ui(101), '', { fontFamily: UI.mono, fontSize: font(12), color: sampleRequested ? '#c7d9de' : '#ffd60a' })
+      .text(SCREEN_W / 2, ui(101), '', { fontFamily: UI.font, fontSize: font(11), color: sampleRequested ? '#c7d9de' : '#ffda71',
+        backgroundColor: '#0b1e30', padding: { x: ui(9), y: ui(4) } })
       .setOrigin(0.5, 0)
       .setDepth(52)
       .setVisible(this.mode === 'training');
 
-    this.moveList = new MoveListPanel(this, [p1, p2], controls, () => this.sim.state.fighters.map(fighter => moveListDefinition(fighter, this.sim.effectiveMoves(fighter))) as [FighterDef, FighterDef]);
+    this.moveList = new MoveListPanel(this, [p1, p2], controls, () => this.sim.state.fighters.map(fighter => moveListDefinition(fighter, this.sim.effectiveMoves(fighter))) as [FighterDef, FighterDef], () => this.closeMoveList());
     if (!sampleRequested && this.mode === 'training' && !data.rolePractice && (data.tutorial || !tutorialDismissed(controls[0]))) {
       this.tutorial = new TutorialCoach(this, data.p1, () => { this.tutorialCompletePending = true; }, controls[0]);
     }
     if (!sampleRequested && this.mode === 'training' && ROLE_PLAYSTYLES[p1.id]) {
       this.roleCoach = new RolePracticeCoach(this, p1, controls[0], action => this.handleRolePractice(action));
-      const requested = practiceById(data.rolePractice);
+      const requested = practiceById(data.rolePractice) ?? drillById(data.rolePractice ?? '');
       if (requested?.character === p1.id && requested.opponent === p2.id) {
-        this.roleSession = new RolePracticeSession(requested);
+        this.roleSession = createPractice(requested);
         this.roleSession.reset(this.sim);
         this.roleCoach.showSession(this.roleSession);
       } else if (data.rolePractice) this.roleCoach.showDirectory();
@@ -514,7 +573,11 @@ export class FightScene extends Phaser.Scene {
     this.game.events.on('opf-settings-closed', this.onSettingsClosed, this);
     this.game.events.on(Phaser.Core.Events.BLUR, this.pauseOnFocusLoss, this);
     this.game.events.on(Phaser.Core.Events.HIDDEN, this.pauseOnFocusLoss, this);
+    // The bottom-right key belongs to P2 during combat. Restore the credits link on every menu.
+    const credits = typeof document === 'undefined' ? null : document.getElementById('music-credits');
+    if (credits) credits.hidden = true;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      if (credits) credits.hidden = false;
       this.game.events.off('opf-settings-closed', this.onSettingsClosed, this);
       this.game.events.off(Phaser.Core.Events.BLUR, this.pauseOnFocusLoss, this);
       this.game.events.off(Phaser.Core.Events.HIDDEN, this.pauseOnFocusLoss, this);
@@ -528,6 +591,16 @@ export class FightScene extends Phaser.Scene {
     });
 
     const kb = this.input.keyboard;
+    const shortcuts = this.mode === 'training'
+      ? 'F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12' : this.dock ? 'F1,F3,F4,F11,TAB' : 'F1,F3,F4,F11';
+    if (this.dock) kb?.on('keydown-TAB', (event: KeyboardEvent) => {
+      if (!event.repeat && !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+        if (this.moveList?.visible && !this.settingsOverlay) this.closeMoveList();
+        else this.dock?.switch();
+      }
+    });
+    kb?.addCapture(shortcuts);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => kb?.removeCapture(shortcuts));
     kb?.on('keydown-ENTER', () => { if (this.openingSpeech?.active) this.openingSkip = true; });
     kb?.on('keydown-NUMPAD_ENTER', () => { if (this.openingSpeech?.active) this.openingSkip = true; });
     kb?.on('keydown-F4', () => (this.useSprites = !this.useSprites));
@@ -539,21 +612,30 @@ export class FightScene extends Phaser.Scene {
       }
       this.togglePause();
     });
-    kb?.on('keydown-F11', () => this.toggleMoveList());
+    kb?.on('keydown-F11', (event: KeyboardEvent) => {
+      if (!event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) this.toggleMoveList();
+    });
     kb?.on('keydown-F2', (event: KeyboardEvent) => {
-      if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.repeat || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
       if (!this.paused && !this.settingsOverlay && !this.moveList?.visible && this.roleCoach) this.handleRolePractice({ kind: 'directory' });
     });
-    kb?.on('keydown-F12', () => {
-      if (this.roleSession && !this.paused && !this.settingsOverlay) this.handleRolePractice({ kind: 'next' });
+    kb?.on('keydown-F12', (event: KeyboardEvent) => {
+      if (event.repeat || this.paused || this.settingsOverlay || this.moveList?.visible) return;
+      if (this.roleSession) this.handleRolePractice({ kind: 'next' });
       else this.tutorial?.skip();
     });
     if (this.mode === 'training') {
-      kb?.on('keydown-F5', () => {
-        if (this.roleSession || this.roleCoach?.blocksSimulation || this.gear5Coach?.session) this.handleRolePractice({ kind: 'free' });
+      kb?.on('keydown-F5', (event: KeyboardEvent) => {
+        if (event.repeat || this.paused || this.settingsOverlay || this.moveList?.visible) return;
+        if (this.roleSession || this.roleCoach?.blocksSimulation || this.gear5Coach?.session) {
+          this.handleRolePractice({ kind: 'free' });
+          return;
+        }
         if (this.sample) this.sample.next(this.sim); else this.dummy.next();
       });
-      kb?.on('keydown-F6', () => this.resetTraining());
+      kb?.on('keydown-F6', (event: KeyboardEvent) => {
+        if (!event.repeat && !this.settingsOverlay && !this.moveList?.visible) this.resetTraining();
+      });
       kb?.on('keydown-F7', () => { if (!this.roleSession && !this.gear5Coach?.session) this.sim.training.infiniteMeter = !this.sim.training.infiniteMeter; });
       kb?.on('keydown-F8', () => { if (!this.roleSession && !this.gear5Coach?.session) this.sim.training.infiniteHp = this.sample ? true : !this.sim.training.infiniteHp; });
       kb?.on('keydown-F9', () => {
@@ -572,7 +654,7 @@ export class FightScene extends Phaser.Scene {
         this.syncAudioPause();
       });
     }
-    if (animeRequested && !sampleRequested && this.mode !== 'training') {
+    if (animeRequested && !sampleRequested && this.mode !== 'training' && !port) {
       this.openingSpeech = new FightOpeningSpeech(this.sim.state.fighters.map(fighter => ({ characterId: fighter.def.id, player: fighter.player })), {
         audible: () => !this.audio.muted && this.audio.volume > 0 && this.audio.groupVolume('voice') > 0,
         onVoice: listener => this.audio.onVoice(listener),
@@ -580,7 +662,7 @@ export class FightScene extends Phaser.Scene {
       });
       this.openingSpeech.tick(0);
       if (!this.openingSpeech.active) this.finishOpeningSpeech();
-    } else if (this.mode !== 'training') this.playRoundAnnouncement();
+    } else if (this.mode !== 'training' && !port) this.playRoundAnnouncement();
     this.ready = true;
   }
 
@@ -622,6 +704,7 @@ export class FightScene extends Phaser.Scene {
   }
 
   private discardPendingInput(): void {
+    this.skillClicks.clear();
     this.sim.clearInputs();
     this.pendingTraining = { p1: 0, p2: 0 };
     this.previousTraining = { p1: 0, p2: 0 };
@@ -633,17 +716,23 @@ export class FightScene extends Phaser.Scene {
     const phase = this.sim.state.phase;
     if (!this.paused && phase !== 'fight' && phase !== 'intro') return;
     this.paused = !this.paused;
+    this.versionLabel?.setVisible(this.paused || !!this.sample);
+    this.muteText.setVisible(this.paused || !!this.sample);
     this.syncAudioPause();
     if (this.paused) {
       this.discardPendingInput();
       const bg = this.add.rectangle(0, 0, SCREEN_W, SCREEN_H, 0x000000, 0.6).setOrigin(0).setDepth(200);
       const title = this.add
-        .text(SCREEN_W / 2, ui(140), tutorialComplete ? '基础练习完成' : 'PAUSE', { fontFamily: UI.font, fontSize: font(40), color: UI.title, fontStyle: 'bold' })
+        .text(SCREEN_W / 2, ui(124), tutorialComplete ? '基础练习完成' : '暂停', { fontFamily: UI.font, fontSize: font(36), color: UI.title, fontStyle: 'bold' })
         .setOrigin(0.5)
         .setDepth(201)
         .setStroke('#2a1c12', ui(6));
       const items = pauseEntries(this.data_, tutorialComplete);
       const entries: { label: string; action: PauseAction | 'practice' | 'gear5' }[] = [...items];
+      if (this.data_.portRun) {
+        const leave = entries.find(item => item.action === 'characters');
+        if (leave) leave.label = '结束连战并重新选人';
+      }
       if (this.roleCoach) entries.splice(tutorialComplete ? 0 : 3, 0, { label: '学会这三招  ROLE PRACTICE', action: 'practice' });
       if (this.gear5Coach) entries.splice(3, 0, { label: '五档完整流程练习（可跳过）', action: 'gear5' });
       this.pauseActions = entries.map((item) => item.action);
@@ -699,7 +788,8 @@ export class FightScene extends Phaser.Scene {
         break;
       case 'characters':
         this.togglePause();
-        this.scene.start('CharacterSelect', { ...this.data_, mode: this.mode, difficulty: this.data_.difficulty });
+        this.scene.start('CharacterSelect', this.data_.portRun
+          ? portSelection(this.data_.p1, readPresentation(this.registry)) : returnToSelection(this.data_));
         break;
       default:
         this.togglePause();
@@ -709,6 +799,8 @@ export class FightScene extends Phaser.Scene {
 
   private setPauseUiVisible(v: boolean): void {
     if (!this.pauseUi) return;
+    this.versionLabel?.setVisible(v);
+    this.muteText.setVisible(v);
     this.pauseUi.bg.setVisible(v);
     this.pauseUi.title.setVisible(v);
     this.pauseUi.menu.setVisible(v);
@@ -742,20 +834,20 @@ export class FightScene extends Phaser.Scene {
     if (!this.roleCoach || this.mode !== 'training' || this.sample) return;
     if (action.kind !== 'close') this.gear5Coach?.stop();
     if (action.kind === 'choose') {
-      const practice = practiceById(action.id);
+      const practice = practiceById(action.id) ?? drillById(action.id);
       if (!practice || practice.character !== this.data_.p1) return;
       if (practice.opponent !== this.data_.p2) {
         this.scene.start('Preload', { ...this.data_, p2: practice.opponent, tutorial: false, rolePractice: practice.id });
         return;
       }
       this.tutorial?.suspend(); this.tutorial = null; this.holdPose = undefined;
-      this.roleSession = new RolePracticeSession(practice); this.data_.rolePractice = practice.id;
+      this.roleSession = createPractice(practice); this.data_.rolePractice = practice.id;
       this.resetTraining();
     } else if (action.kind === 'start') {
       this.discardPendingInput(); this.roleSession?.start(); this.roleCoach.refresh(this.roleSession);
     } else if (action.kind === 'retry') this.resetTraining();
     else if (action.kind === 'next') {
-      const practices = practicesFor(this.data_.p1), index = practices.findIndex(practice => practice.id === this.roleSession?.practice.id);
+      const practices = trainingChoices(this.data_.p1), index = practices.findIndex(practice => practice.id === this.roleSession?.practice.id);
       const next = practices[index + 1];
       if (next) this.handleRolePractice({ kind: 'choose', id: next.id }); else this.roleCoach.showDirectory();
     } else if (action.kind === 'directory') {
@@ -768,7 +860,7 @@ export class FightScene extends Phaser.Scene {
       const next = cpuChallengeData({ ...this.data_, difficulty: 'easy', controlModes: getInputHub().controlModes });
       delete next.rolePractice; this.scene.start('Preload', next);
     } else if (action.kind === 'characters') {
-      const next = { ...this.data_ }; delete next.rolePractice; this.scene.start('CharacterSelect', next);
+      this.scene.start('CharacterSelect', returnToSelection(this.data_));
     } else if (action.kind === 'close') this.roleCoach.closeMenu();
     this.discardPendingInput(); this.syncAudioPause();
   }
@@ -796,6 +888,8 @@ export class FightScene extends Phaser.Scene {
 
   /** Candidate practice also restores HP/burn; the regular training reset retains its existing rules. */
   private resetTraining(): void {
+    this.skillClicks.clear();
+    this.motion.reset();
     if (this.gear5Coach?.session) {
       this.gear5Coach.session.reset(this.sim); this.gear5Coach.refresh(this.sim);
     } else if (this.roleSession) {
@@ -829,16 +923,24 @@ export class FightScene extends Phaser.Scene {
   }
 
   private drawWorld(w: WorldState): void {
-    this.subtitles.setY(this.roleCoach?.active ? ui(235) : this.gear5Coach?.session ? ui(215) : this.tutorial?.active ? 193 : 90);
-    this.skillBar.draw(this.sim, getInputHub().keyConfig);
-    this.gear5Hud.draw(this.sim, getInputHub().awakeningBindings);
+    this.subtitles.setY(this.roleCoach?.active ? 181 : this.gear5Coach?.session ? 215 : this.tutorial?.active ? 193 : 90);
+    this.skillBar.draw(this.sim, getInputHub().keyConfig, !!(this.roleCoach?.active || this.tutorial?.active || this.gear5Coach?.session));
+    this.dock?.draw(this.sim, getInputHub().keyConfig.p1);
+    this.gear5Hud.draw(this.sim, getInputHub().awakeningBindings, !!this.roleCoach?.active || !!this.tutorial?.active,
+      this.mode === 'versus' || (this.mode === 'training' && this.dummy.mode === 'human'), !!this.dock?.compact);
+    this.trainingText.setVisible(this.mode === 'training' && !this.roleCoach?.active);
     this.gear5Coach?.setVisible(!this.paused && !this.moveList?.visible && !this.roleCoach?.active);
     this.gear5Coach?.refresh(this.sim);
-    this.draw(w);
+    const smooth = !this.sample && !this.trainFreeze && this.trainScale === 1 && !this.paused
+      && !this.holdPose && this.useSprites && !this.debug.exactFrame && !this.roleCoach?.blocksSimulation
+      && this.presentations.every(presentation => presentation?.style === 'anime');
+    const visual = smooth ? this.motion.sample(w, this.step.alpha) : w;
+    this.reprojectTransientEffects(visual.cameraX);
+    this.draw(visual);
     this.practiceMarker?.clear();
     const marker = this.roleSession?.markerX;
     if (marker !== null && marker !== undefined && this.roleSession?.status === 'running') {
-      const x = this.worldToScreenX(marker, w.cameraX);
+      const x = this.worldToScreenX(marker, visual.cameraX);
       this.practiceMarker?.lineStyle(ui(2), 0xffd60a, 0.8).lineBetween(x - ui(20), GROUND_SCREEN_Y + ui(5), x + ui(20), GROUND_SCREEN_Y + ui(5));
       this.practiceMarker?.lineBetween(x, GROUND_SCREEN_Y - ui(8), x, GROUND_SCREEN_Y + ui(9));
     }
@@ -846,8 +948,12 @@ export class FightScene extends Phaser.Scene {
     this.fx.draw();
     const sources = (this.registry.get(SPRITE_SOURCES) as Record<string, string | null> | undefined) ?? {};
     this.hud.draw(w, {
+      compact: !!this.dock?.compact,
+      ...(this.data_.portRun ? { portStage: this.data_.portRun.wins + 1 } : {}),
+      spar: !!this.data_.portSpar,
       armor: [this.sim.hasArmor(w.fighters[0]!), this.sim.hasArmor(w.fighters[1]!)],
       opening: !!this.openingSpeech?.active,
+      practice: !!this.roleCoach?.active,
       source: this.mode === 'training' ? `${this.data_.p1}:${this.presentations[0] ? '新人物样板' : sources[this.data_.p1] ?? 'block'}  ${this.data_.p2}:${this.presentations[1] ? '新人物样板' : sources[this.data_.p2] ?? 'block'}` : '',
     });
   }
@@ -942,7 +1048,7 @@ export class FightScene extends Phaser.Scene {
       return;
     }
     for (let i = 0; i < steps; i++) {
-      const raw = hub.snapshot();
+      const raw = this.skillClicks.take(hub.snapshot());
       const pressedStart = (raw.p1 | raw.p2) & Btn.Start & ~(this.lastInput.p1 | this.lastInput.p2);
       const phase = this.sim.state.phase;
       if (pressedStart && (phase === 'fight' || phase === 'intro')) {
@@ -950,10 +1056,16 @@ export class FightScene extends Phaser.Scene {
         this.togglePause();
         return;
       }
-      if (phase === 'match_end' && pressedStart) {
+      if (phase === 'match_end' && (pressedStart || this.resultRequested || this.data_.portRun)) {
+        this.resultRequested = false;
         const w = this.sim.state;
         const winner: 0 | 1 = w.wins[0] > w.wins[1] ? 0 : 1;
-        const result: ResultData = { ...this.data_, winner, wins: w.wins };
+        const result: ResultData = { ...this.data_, winner, wins: w.wins, report: this.report };
+        if (this.data_.portRun) {
+          result.portResult = this.data_.portSpar ? settleSpar(this.data_.portRun, winner, this.portFrames)
+            : settlePort(this.data_.portRun, winner, this.portFrames);
+          this.ready = false;
+        }
         this.scene.start('Result', result);
         return;
       }
@@ -971,13 +1083,16 @@ export class FightScene extends Phaser.Scene {
         this.pendingTraining = { p1: 0, p2: 0 };
       }
       if (this.cpu) {
-        this.lastInput = { p1: this.lastInput.p1, p2: this.cpu.input(this.sim) };
+        this.lastInput = setOpponentInput(this.lastInput, this.cpu.input(this.sim));
       } else if (this.roleSession?.status === 'running') {
-        this.lastInput = { p1: this.lastInput.p1, p2: this.roleSession.dummyInput(this.sim) };
+        this.lastInput = setOpponentInput(this.lastInput, this.roleSession.dummyInput(this.sim));
+      } else if (this.roleSession) {
+        // Show recovery without accepting another attack or letting the free dummy take over.
+        this.lastInput = { p1: 0, p2: 0 };
       } else if (this.mode === 'training' && !this.sample) {
         this.syncTutorialDummy();
         const d = this.dummy.input(this.sim, 1);
-        if (d !== null) this.lastInput = { p1: this.lastInput.p1, p2: d };
+        if (d !== null) this.lastInput = setOpponentInput(this.lastInput, d);
       }
 
       // KO 慢镜头：回合刚结束的一小段，每 3 个渲染步进只推进 1 逻辑帧
@@ -988,7 +1103,18 @@ export class FightScene extends Phaser.Scene {
       // after slow-motion/step buffering, never on skipped rendering ticks.
       if (this.sample) this.lastInput = this.sample.input(this.sim, this.lastInput);
       const previousForms = this.sim.state.fighters.map(fighter => fighter.form);
+      this.motion.capture(this.sim.state);
       this.sim.step(this.lastInput);
+      if (this.data_.portRun && phase === 'fight') this.portFrames++;
+      if (this.mode !== 'training') recordContacts(this.report, this.sim.hits);
+      if (!this.sample) {
+        const world = this.sim.state;
+        for (const fighter of world.fighters) {
+          if (this.presentations[fighter.player]?.style === 'anime') {
+            this.motion.walks[fighter.player].step(fighter, world.frame, this.animationsFor(fighter));
+          }
+        }
+      }
       this.executionTrace.simSteps++; this.executionTrace.totalSimSteps++;
       if (this.sim.state.phase === 'fight') for (const side of [0, 1] as const) {
         const fighter = this.sim.state.fighters[side];
@@ -997,7 +1123,7 @@ export class FightScene extends Phaser.Scene {
       this.gear5Coach?.session?.observe(this.sim);
       if (this.roleSession) {
         this.roleSession.observe(this.sim);
-        this.roleCoach?.refresh(this.roleSession, this.sim.state.fighters[0].facing);
+        this.roleCoach?.afterStep(this.sim, this.roleSession);
       }
       if (this.collectAuthoringHits) {
         for (const hit of this.sim.hits) {
@@ -1020,10 +1146,14 @@ export class FightScene extends Phaser.Scene {
       this.tutorial?.tick(this.sim, this.lastInput.p1);
       this.fx.tick();
       this.skillFx.tick();
+      // Feedback shares the simulation clock, including training freezes and KO slow motion.
+      this.shake = Math.max(0, this.shake - 0.4);
+      this.flashAlpha = Math.max(0, this.flashAlpha - 0.06);
+      if (this.popups.length) this.tickPopups(1);
       if (this.superDimFrames > 0) this.superDimFrames--;
       this.after.tick();
       this.afterStep();
-      if (this.roleSession && this.roleSession.status !== 'running') { this.syncAudioPause(); break; }
+      if (this.roleCoach?.blocksSimulation) { this.discardPendingInput(); this.syncAudioPause(); break; }
       if (this.tutorialCompletePending) {
         this.tutorialCompletePending = false;
         this.togglePause(true);
@@ -1047,21 +1177,15 @@ export class FightScene extends Phaser.Scene {
     const audioColor = audioHud === 'muted' ? '#d98a7a' : '#e8c36a';
     // Phaser setColor redraws and uploads the text texture even if unchanged.
     if (this.muteText.style.color !== audioColor) this.muteText.setColor(audioColor);
-    if (this.flashAlpha > 0) {
-      this.flashAlpha = Math.max(0, this.flashAlpha - 0.06);
-      this.flash.setAlpha(this.flashAlpha);
-    }
+    this.flash.setAlpha(this.flashAlpha);
     if (this.mode === 'training') {
       if (this.sample) this.refreshControlHint();
       const t = this.sim.training;
-      this.trainingText.setY(ui(this.roleCoach?.active ? 211 : this.tutorial?.active ? 170 : 96));
+      this.trainingText.setY(ui(this.tutorial?.active ? 170 : this.sample ? 96 : 118));
       this.trainingText.setText(
-        this.roleSession ? `战术练习  F2目录  F6重试  F12下一条  F5退出到自由木桩  F11出招表`
-          : `${this.sample ? '样板' : '训练'}  F5木桩:${this.sample ? SAMPLE_DUMMY_LABELS[this.sample.mode] : this.dummy.mode}  F6重置  F7气:${t.infiniteMeter ? '无限' : '普通'}  F8血:${this.sample ? '自动恢复' : t.infiniteHp ? '无限' : '普通'}  ${this.trainFreeze ? 'F9恢复实时  F10下一帧' : `F9慢放:${this.trainScale === 1 ? '1x' : `1/${this.trainScale}`}  F10逐帧`}  F11出招表`,
+        `F5 对手 ${this.sample ? SAMPLE_DUMMY_LABELS[this.sample.mode] : DUMMY_NAMES[this.dummy.mode]}    F6 重置    F7 ${t.infiniteMeter ? '无限气' : '普通气'}    F8 ${this.sample ? '自动恢复' : t.infiniteHp ? '无限血' : '普通血'}    ${this.trainFreeze ? 'F9 恢复    F10 下一帧' : `F9 慢放 ${this.trainScale === 1 ? '1×' : `1/${this.trainScale}`}    F10 逐帧`}    F11 出招表`,
       );
     }
-    if (this.shake > 0) this.shake = Math.max(0, this.shake - 0.4);
-    this.tickPopups(steps);
   }
 
   /** 每个逻辑步进之后：事件 → 特效 / 音效 / 提示；状态跃迁 → 尘土 / 慢镜头 / 闪白 */
@@ -1123,7 +1247,7 @@ export class FightScene extends Phaser.Scene {
 
     const dailyFighters = w.fighters.map(f => {
       const table = this.animationsFor(f);
-      const pose = currentAnimation(this.sim, f, table);
+      const pose = currentAnimation(this.sim, f, table, this.motion.walks[f.player].pose(f));
       if (f.state !== 'idle' && !['walk_fwd', 'walk_back', 'dash', 'backdash'].includes(f.state) && !f.state.startsWith('jump_')) this.audio.interruptDailyVoice(f.player);
       return { player: f.player, characterId: f.def.id, state: f.state, x: f.x, airborne: f.airborne,
         animationFrame: pose.index, animationFrames: table[pose.anim]?.frames ?? 1, hitstop: f.hitstop };
@@ -1192,7 +1316,7 @@ export class FightScene extends Phaser.Scene {
         // A new round clears idle buildup, but does not bypass the 20-second voice interval.
         this.dailyAudio.interrupt();
         this.audio.clearFightSounds(); this.audio.playCue('marineford_ambient');
-        this.audio.playPresentation({ phase: 'round', key: `round-${w.round}`, round: w.round, finalRound: w.wins.every(win => win === 1) });
+        if (!this.data_.portRun) this.audio.playPresentation({ phase: 'round', key: `round-${w.round}`, round: w.round, finalRound: w.wins.every(win => win === 1) });
       }
       if (w.phase === 'fight') this.audio.playPresentation({ phase: 'fight', key: `fight-${w.round}`, round: w.round });
       if (w.phase === 'round_end') {
@@ -1236,7 +1360,7 @@ export class FightScene extends Phaser.Scene {
     const view = this.views[f.player];
     if (this.useSprites && view) {
       const table = this.animationsFor(f);
-      const { anim, index } = currentAnimation(this.sim, f, table);
+      const { anim, index } = currentAnimation(this.sim, f, table, this.motion.walks[f.player].pose(f));
       const name = frameName(f.def.id, anim, index);
       let x = this.worldToScreenX(f.x, cameraX), y = this.worldToScreenY(f.y);
       const presentation = this.presentationFor(f);
@@ -1369,14 +1493,25 @@ export class FightScene extends Phaser.Scene {
       else if (move?.id === 'sp_gigant_pistol' && fd?.hitboxes) scale = 1.18;
       else if (move?.id === 'sp_gear2' && f.state === 'attack') scale = 1.06;
     }
+    const screenX = this.worldToScreenX(f.x, cameraX) + offsetX;
+    if (anime) {
+      // A ground contact shadow follows the same camera and intro offset as the full drawing.
+      const lift = Math.min(1, Math.max(0, (GROUND_Y - f.y) / (115 * SUBPIXEL)));
+      const prone = f.state === 'knockdown' || f.state === 'ko';
+      const width = f.def.pushboxStand[2] * RENDER_SCALE * (prone ? 2.45 : 1.75) * (1 - 0.36 * lift);
+      for (const layer of [1.3, 1, 0.72]) {
+        this.gfx.fillStyle(0x06101d, (1 - 0.68 * lift) * 0.17)
+          .fillEllipse(screenX, GROUND_SCREEN_Y - RENDER_SCALE, width * layer, 7 * RENDER_SCALE * layer);
+      }
+    }
     return view.update(
       this.sim,
       f,
-      this.worldToScreenX(f.x, cameraX) + offsetX,
+      screenX,
       this.worldToScreenY(f.y),
       tint,
       alpha,
-      f.player === 0 && this.holdPose ? this.holdPose : isWinner ? { anim: 'win', stateFrame: w.phaseFrame - 31 } : undefined,
+      f.player === 0 && this.holdPose ? this.holdPose : isWinner ? { anim: 'win', stateFrame: w.phaseFrame - 31 } : this.motion.walks[f.player].pose(f),
       scale * UI_SCALE,
     );
   }

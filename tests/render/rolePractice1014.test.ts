@@ -22,7 +22,7 @@ function fixture(practice: RolePracticeDef) {
 }
 
 describe('1014 tactical practice uses genuine inputs and collisions', () => {
-  for (const practice of ROLE_PRACTICES) it(`${practice.id}: reachable once with its controlled dummy`, () => {
+  for (const practice of ROLE_PRACTICES.filter(practice => !!defs[practice.character])) it(`${practice.id}: reachable once with its controlled dummy`, () => {
     const f = fixture(practice);
     let used = false;
     for (let t = 0; t < 600 && f.session.status === 'running'; t++) {

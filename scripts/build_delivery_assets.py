@@ -17,6 +17,7 @@ from PIL import Image
 import numpy as np
 from build_anime_atlas import HASH, build_character, load_sources, pack_frames, rectangle
 from build_roster_fx1003 import ROSTER_CHARACTERS, load_catalogs, manifest_catalog_names, prepare as prepare_roster_fx
+from nonvoice_policy1020 import stage_audio_allowed1020
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "public"
@@ -309,12 +310,58 @@ def verify_roster_ui(character, ui, sources):
         rectangle([frame.get(field) for field in ("x", "y", "w", "h")], w, h, f"{character} UI {name}")
 
 
-def resolve_build_plan(characters, manifest_paths, ui_manifest_path=None, fx_manifest_paths=()):
+def load_procedural_fx1021(paths):
+    """One shared Node bridge reruns the live TS nine-skill/body/point authority."""
+    mapped = {}
+    for name in paths:
+        path = Path(name).resolve()
+        try:
+            result = subprocess.run(["node", str(ROOT / "scripts/proceduralFxBridge1021.mjs"), "verify", str(path)],
+                cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8",
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.CalledProcessError as error:
+            raise ValueError((error.stderr or error.stdout or "Procedural FX verification failed").strip()) from error
+        receipt = json.loads(result.stdout)
+        character = receipt.get("characterId")
+        if character in mapped:
+            raise ValueError("Duplicate explicit procedural FX receipt")
+        mapped[character] = receipt
+    return mapped
+
+
+def verify_procedural_snapshot1021(receipts):
+    for receipt in receipts:
+        try:
+            subprocess.run(["node", str(ROOT / "scripts/proceduralFxBridge1021.mjs"), "snapshot",
+                receipt["receiptFile"], receipt["receiptSha256"]], cwd=ROOT, check=True,
+                capture_output=True, text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.CalledProcessError as error:
+            raise ValueError((error.stderr or error.stdout or "Procedural FX snapshot changed").strip()) from error
+
+
+def delivery_definition1021(records, procedural_receipts=()):
+    manifest = {"schemaVersion": 1, "version": digest(encode_json(records)), "records": records}
+    if procedural_receipts:
+        manifest["proceduralFx"] = {receipt["characterId"]: {key: receipt[key] for key in
+            ("characterId", "contractId", "receiptSha256", "materialMode")} for receipt in procedural_receipts}
+        manifest["version"] = digest(encode_json({"records": records, "proceduralFx": manifest["proceduralFx"]}))
+    return manifest
+
+
+def resolve_build_plan(characters, manifest_paths, ui_manifest_path=None, fx_manifest_paths=(), procedural_fx_receipt_paths=()):
     selected = list(dict.fromkeys(characters))
     if not selected or any(character not in CHARACTER_FX for character in selected):
         raise ValueError("Characters must be an explicit non-empty subset of the four release and 19 PC roster ids")
     owners, receipts = load_authoring_ownership(manifest_paths, ROOT)
     reviewed_fx, fx_receipts, catalog_sources = load_reviewed_roster_fx(fx_manifest_paths)
+    procedural_fx = load_procedural_fx1021(procedural_fx_receipt_paths)
+    for receipt in procedural_fx.values():
+        for key, source in receipt["uiSources"].items():
+            if key in catalog_sources and catalog_sources[key] != source:
+                raise ValueError("Conflicting procedural UI source catalog record")
+            catalog_sources[key] = source
+    if set(procedural_fx) - set(selected) or set(procedural_fx) & set(reviewed_fx):
+        raise ValueError("Procedural FX must name only selected characters, without an atlas/procedural overlap")
     if set(reviewed_fx) - set(selected):
         raise ValueError("FX manifests must name only selected characters; no unused fighter dependencies")
     ui_path = Path(ui_manifest_path or ROOT / "src/render/anime/uiArtManifest.json")
@@ -330,7 +377,7 @@ def resolve_build_plan(characters, manifest_paths, ui_manifest_path=None, fx_man
             raise ValueError(f"Disabled character art cannot be encoded: {character} ({ui.get('reviewStatus', 'review blocked')})")
         record = {"id": character, "manifest": owner, "ui": ui, "fx": CHARACTER_FX[character]}
         if character in ROSTER_CHARACTERS:
-            if character not in reviewed_fx:
+            if character not in reviewed_fx and character not in procedural_fx:
                 raise ValueError(f"Roster character requires an explicit reviewed --fx-manifest: {character}")
             author_sources = owner["config"].get("sources")
             load_sources(author_sources)
@@ -344,8 +391,14 @@ def resolve_build_plan(characters, manifest_paths, ui_manifest_path=None, fx_man
                     raise ValueError(f"Conflicting authoring/UI source record: {key}")
                 all_sources[key] = source
             verify_roster_ui(character, ui, all_sources)
-            record.update({"fxPages": reviewed_fx[character]["pages"], "fxRuntime": reviewed_fx[character]["runtime"],
-                           "fxReceipts": [receipt for receipt in fx_receipts if character in receipt["characters"]]})
+            if character in procedural_fx:
+                receipt = procedural_fx[character]
+                if receipt["authorManifest"]["sha256"] != owner["sha256"]:
+                    raise ValueError("Procedural FX author ownership differs from selected author manifest")
+                record.update({"fx": None, "fxPages": [], "fxRuntime": None, "proceduralFxReceipt": receipt})
+            else:
+                record.update({"fxPages": reviewed_fx[character]["pages"], "fxRuntime": reviewed_fx[character]["runtime"],
+                               "fxReceipts": [receipt for receipt in fx_receipts if character in receipt["characters"]]})
         plan.append(record)
     return plan, receipts
 
@@ -386,7 +439,7 @@ def semantic_audio_catalog(samples, overlay, selected_characters, public):
                        and line.get("transcriptVerified") is True and isinstance(line.get("translation"), str)
                        and line["translation"].strip() for line in lines):
                 raise ValueError(f"Unverified semantic dialogue line: {source}")
-            if parts[1] not in selected:
+            if parts[1] not in selected or not stage_audio_allowed1020(cue_id, cue):
                 continue
             raw = (Path(public) / relative).read_bytes()
             if len(raw) != check["bytes"] or digest(raw) != check["sha256"].lower():
@@ -394,8 +447,8 @@ def semantic_audio_catalog(samples, overlay, selected_characters, public):
             selected_checks[source] = {"sha256": check["sha256"].lower(), "bytes": check["bytes"]}
     merged = {**samples["cues"], **cues}
     filtered = {cue_id: cue for cue_id, cue in merged.items()
-                if (cue.get("characterId") or (cue_id.split(".")[1] if cue_id.startswith("voice.") else None)) in selected
-                or not (cue.get("characterId") or (cue_id.split(".")[1] if cue_id.startswith("voice.") else None))}
+                if stage_audio_allowed1020(cue_id, cue) and ((cue.get("characterId") or (cue_id.split(".")[1] if cue_id.startswith("voice.") else None)) in selected
+                or not (cue.get("characterId") or (cue_id.split(".")[1] if cue_id.startswith("voice.") else None)))}
     return filtered, selected_checks
 
 
@@ -495,8 +548,9 @@ def resolve_gear5_delivery(manifest_path, selected):
 def build(ffmpeg=None, quality=95, characters=DEFAULT_CHARACTERS, author_manifests=(DEFAULT_AUTHOR_MANIFEST,),
           report_dir=DEFAULT_REPORT_DIR, manifest_output=DEFAULT_MANIFEST_OUTPUT, check=False,
           avif_quality=None, avif_characters=(), ui_manifest=None, fx_manifests=(), gear5_manifest=None,
-          reuse_manifest=None, reuse_report=None):
-    plan, author_receipts = resolve_build_plan(characters, author_manifests, ui_manifest, fx_manifests)
+          reuse_manifest=None, reuse_report=None, procedural_fx_receipts=()):
+    plan, author_receipts = resolve_build_plan(characters, author_manifests, ui_manifest, fx_manifests, procedural_fx_receipts)
+    procedural_receipts = [item["proceduralFxReceipt"] for item in plan if item.get("proceduralFxReceipt")]
     form_plan = resolve_gear5_delivery(gear5_manifest, characters)
     cues, dialogue_receipt = load_semantic_audio_catalog(characters)
     reuse = EncodingReuse(reuse_manifest, reuse_report)
@@ -645,7 +699,7 @@ def build(ffmpeg=None, quality=95, characters=DEFAULT_CHARACTERS, author_manifes
             raise ValueError(f"UI master content mismatch: {character}")
         roster = character in ROSTER_CHARACTERS
         image(ui["image"], character + "-ui", Image.open(PUBLIC / ui["image"]).convert("RGBA"), ui["image"], lossless=roster, reuse_closure=reuse_closure)
-        fx_pages = character_plan.get("fxPages", [{"id": "p0", "image": character_plan["fx"][0], "data": character_plan["fx"][1]}])
+        fx_pages = character_plan["fxPages"] if "fxPages" in character_plan else [{"id": "p0", "image": character_plan["fx"][0], "data": character_plan["fx"][1]}]
         for page in fx_pages:
             fx, fx_meta = page["image"], page["data"]
             label = character + "-fx" + ("-" + page["id"] if page["id"] != "p0" else "")
@@ -655,7 +709,7 @@ def build(ffmpeg=None, quality=95, characters=DEFAULT_CHARACTERS, author_manifes
             source = character_plan["fxRuntime"]
             add(source, character + "-fx-runtime", "json", (PUBLIC / source).read_bytes(), "application/json", source)
 
-    if any(item["id"] in ("labubu", "twinkle") for item in plan):
+    if any(item["id"] in ("labubu", "twinkle") or item.get("proceduralFxReceipt") for item in plan):
         fx, fx_meta = COMMON_FX
         image(fx, "common-fx", Image.open(PUBLIC / fx).convert("RGBA"), fx, lossless=True, reuse_closure=True)
         add(fx_meta, "common-fx", "json", (PUBLIC / fx_meta).read_bytes(), "application/json", fx_meta)
@@ -732,7 +786,8 @@ def build(ffmpeg=None, quality=95, characters=DEFAULT_CHARACTERS, author_manifes
                                  "codec": f"opus-{bitrate}k", "processing": item, "streaming": True})
     verify_audio_manifest_snapshot(dialogue_receipt)
     reuse.verify_snapshot()
-    manifest = {"schemaVersion": 1, "version": digest(encode_json(records)), "records": records}
+    verify_procedural_snapshot1021(procedural_receipts)
+    manifest = delivery_definition1021(records, procedural_receipts)
     physical_records = [physical for record in records.values() for physical in ([record, record["avif"]] if "avif" in record else [record])]
     report = {"version": manifest["version"], "images": images_report, "audio": audio_report,
               "uniqueFiles": len({r["file"] for r in physical_records}),
@@ -751,6 +806,8 @@ def build(ffmpeg=None, quality=95, characters=DEFAULT_CHARACTERS, author_manifes
     if fx_manifests:
         report["parameters"]["rosterFxManifests"] = list({receipt["file"]: receipt
             for item in plan for receipt in item.get("fxReceipts", [])}.values())
+    if procedural_receipts:
+        report["parameters"]["proceduralFxReceipts"] = procedural_receipts
     report_file = report_dir / f"encoding-{manifest['version'][:20]}.json"
     if not check:
         manifest_output.parent.mkdir(parents=True, exist_ok=True)
@@ -774,6 +831,7 @@ if __name__ == "__main__":
     parser.add_argument("--reuse-report", type=Path, help="Matching previous encoding report; incomplete closure/evidence recomputes affected outputs")
     parser.add_argument("--ui-manifest", type=Path, help="Explicit reviewed UI identity map; default is the release uiArtManifest.json")
     parser.add_argument("--fx-manifest", action="append", type=Path, dest="fx_manifests", help="Explicit reviewed roster FX crop manifest; repeat per selected new fighter; every output is reverified")
+    parser.add_argument("--procedural-fx-receipt", action="append", type=Path, default=[], help="Explicit live-verified registered procedural FX receipt; does not grant UI/public acceptance")
     parser.add_argument("--report-dir", type=Path, default=DEFAULT_REPORT_DIR, help="Independent acceptance report directory")
     parser.add_argument("--manifest-output", type=Path, default=DEFAULT_MANIFEST_OUTPUT, help="Delivery manifest output path")
     parser.add_argument("--check", action="store_true", help="Run all encoding and validation in memory without writing delivery files, manifest or report")
@@ -784,6 +842,6 @@ if __name__ == "__main__":
         build(args.ffmpeg, args.quality, args.characters or DEFAULT_CHARACTERS,
               args.author_manifests or (DEFAULT_AUTHOR_MANIFEST,), args.report_dir, args.manifest_output, args.check,
               args.avif_quality, args.avif_character, args.ui_manifest, args.fx_manifests or (), args.gear5_manifest,
-              args.reuse_manifest, args.reuse_report)
+              args.reuse_manifest, args.reuse_report, args.procedural_fx_receipt)
     except (ValueError, OSError, TypeError, KeyError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error

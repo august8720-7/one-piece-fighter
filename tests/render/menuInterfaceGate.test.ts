@@ -19,7 +19,7 @@ describe('central menu interface gates', () => {
   it('gates a direct return to Title before drawing or reading uncreated controls', () => {
     const { scene, start } = mount(new TitleScene());
     scene.init({ art: 'anime', quality: 'high', scope: 'full' }); scene.create();
-    expect(mocks.ready).toHaveBeenCalledWith(scene, ['labubu', 'twinkle']);
+    expect(mocks.ready).toHaveBeenCalledWith(scene, ['luffy', 'akainu']);
     expect(start).toHaveBeenCalledWith('Preload', expect.objectContaining({ destination: 'Title', art: 'anime', quality: 'high' }));
     expect(() => scene.update(0, 17)).not.toThrow();
   });
@@ -28,7 +28,7 @@ describe('central menu interface gates', () => {
     const { scene, start } = mount(new CharacterSelectScene());
     scene.init({ p1: 'twinkle', p2: 'labubu', mode: 'cpu', difficulty: 'hard', tutorial: true,
       controlModes: ['classic', 'simple'], art: 'anime', quality: 'high', scope: 'full' }); scene.create();
-    expect(mocks.ready).toHaveBeenCalledWith(scene, ['luffy', 'akainu', 'labubu', 'twinkle']);
+    expect(mocks.ready).toHaveBeenCalledWith(scene, ['luffy', 'akainu', 'labubu', 'twinkle', 'aokiji', 'shanks', 'sanji']);
     expect(start).toHaveBeenCalledWith('Preload', expect.objectContaining({ destination: 'CharacterSelect',
       p1: 'twinkle', p2: 'labubu', mode: 'cpu', difficulty: 'hard', tutorial: true,
       controlModes: ['classic', 'simple'], art: 'anime', quality: 'high', scope: 'full' }));

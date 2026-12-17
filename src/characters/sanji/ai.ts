@@ -1,23 +1,27 @@
 import type { AiProfile } from '../../ai/types';
 
-/** 山治：跑跳接近，快腿与低段混合；没有远程发射物，所有普通输入实际对应踢技。 */
+/** 进身用跑、滚和跳交替。近身轻踢确认后接连踢，避免每次都以长收招的滑踢开路。 */
 export const sanjiAi: AiProfile = {
-  closeRange: 59,
-  midRange: 140,
+  closeRange: 64,
+  midRange: 165,
+  guardOnApproach: true,
   far: [
-    { weight: 5, action: { kind: 'run', frames: 17 } },
-    { weight: 3, action: { kind: 'jump', dir: 1, attack: 'D', delay: 13 } },
-    { weight: 2, action: { kind: 'walk', dir: 1, frames: 15 } },
+    { weight: 4, action: { kind: 'run', frames: 14 } },
+    { weight: 6, action: { kind: 'roll', dir: 1 } },
+    { weight: 2, action: { kind: 'jump', dir: 1, attack: 'D', delay: 22 } },
   ],
   mid: [
-    { weight: 4, action: { kind: 'special', motion: '236', button: 'K', cooldown: 105 } },
-    { weight: 3, action: { kind: 'run', frames: 9 } },
+    { weight: 3, action: { kind: 'special', motion: '236', button: 'K', cooldown: 105 } },
+    { weight: 4, action: { kind: 'roll', dir: 1 } },
     { weight: 2, action: { kind: 'special', motion: '236', button: 'P', cooldown: 75 } },
-    { weight: 2, action: { kind: 'block', frames: 12, low: true } },
-    { weight: 1, action: { kind: 'jump', dir: 1, attack: 'C', delay: 12 } },
+    { weight: 2, action: { kind: 'normal', stance: 'crouch', button: 'D' } },
+    { weight: 1, action: { kind: 'special', motion: '214214', button: 'P', minMeter: 100, cooldown: 120 } },
+    { weight: 2, action: { kind: 'normal', stance: 'stand', button: 'D' } },
+    { weight: 1, action: { kind: 'jump', dir: 1, attack: 'C', delay: 19 } },
   ],
   close: [
-    { weight: 5, action: { kind: 'normal', stance: 'stand', button: 'A' } },
+    { weight: 3, action: { kind: 'normal', stance: 'stand', button: 'A' } },
+    { weight: 5, action: { kind: 'normal', stance: 'stand', button: 'B' } },
     { weight: 4, action: { kind: 'normal', stance: 'crouch', button: 'B' } },
     { weight: 2, action: { kind: 'special', motion: '214', button: 'P', cooldown: 85 } },
     { weight: 2, action: { kind: 'throw' } },
@@ -40,6 +44,8 @@ export const sanjiAi: AiProfile = {
     { weight: 1, action: { kind: 'special', motion: '214', button: 'K', cooldown: 110 } },
   ],
   punish: [
+    { weight: 4, action: { kind: 'normal', stance: 'stand', button: 'B' } },
+    { weight: 2, action: { kind: 'special', motion: '214214', button: 'P', minMeter: 100 } },
     { weight: 4, action: { kind: 'special', motion: '236', button: 'P' } },
     { weight: 3, action: { kind: 'normal', stance: 'stand', button: 'C' } },
     { weight: 2, action: { kind: 'special', motion: '214', button: 'P' } },
@@ -48,6 +54,13 @@ export const sanjiAi: AiProfile = {
   armorBreak: { kind: 'special', motion: '236236', button: 'K', minMeter: 300 },
   followups: [
     {
+      from: ['st_b', 'cr_b'],
+      options: [
+        { weight: 6, action: { kind: 'special', motion: '214', button: 'P' } },
+        { weight: 2, action: { kind: 'special', motion: '236', button: 'P' } },
+      ],
+    },
+    {
       from: ['st_a', 'cr_a'],
       options: [
         { weight: 4, action: { kind: 'normal', stance: 'stand', button: 'C' } },
@@ -55,16 +68,18 @@ export const sanjiAi: AiProfile = {
       ],
     },
     {
-      from: ['st_c', 'st_d', 'f_c'],
+      from: ['st_c', 'st_d', 'f_c'], confirmHitId: 1,
       options: [
-        { weight: 4, action: { kind: 'special', motion: '214', button: 'P' } },
+        { weight: 3, action: { kind: 'special', motion: '214', button: 'P' } },
         { weight: 3, action: { kind: 'special', motion: '236', button: 'P' } },
+        { weight: 3, action: { kind: 'special', motion: '214214', button: 'P', minMeter: 100 } },
       ],
     },
     {
-      from: ['sp_mutton_flurry', 'sp_neck_kick'],
+      from: ['sp_mutton_flurry', 'sp_neck_kick', 'sp_slide_kick'], confirmHitId: 1,
       options: [
         { weight: 4, action: { kind: 'special', motion: '236236', button: 'P', minMeter: 100 } },
+        { weight: 3, action: { kind: 'special', motion: '214214', button: 'P', minMeter: 100 } },
         { weight: 1, action: { kind: 'special', motion: '236236', button: 'K', minMeter: 300 } },
       ],
     },

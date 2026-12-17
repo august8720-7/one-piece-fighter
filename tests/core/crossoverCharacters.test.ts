@@ -16,10 +16,11 @@ const NORMAL_IDS = [
 const finiteBox = (box: BoxPx) => box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0;
 
 describe('crossover character definitions', () => {
-  it('registers the four fighters in stable selection order with independent AI and animation entries', () => {
-    expect(Object.keys(characters)).toEqual(['luffy', 'akainu', 'labubu', 'twinkle']);
-    expect(Object.keys(characterAi)).toEqual(['luffy', 'akainu', 'labubu', 'twinkle']);
-    expect(Object.keys(characterAnims)).toEqual(['luffy', 'akainu', 'labubu', 'twinkle']);
+  it('keeps all playable fighters in stable selection order with independent AI and animation entries', () => {
+    const roster = ['luffy', 'akainu', 'labubu', 'twinkle', 'aokiji', 'shanks', 'sanji'];
+    expect(Object.keys(characters)).toEqual(roster);
+    expect(Object.keys(characterAi)).toEqual(roster);
+    expect(Object.keys(characterAnims)).toEqual(roster);
     expect(characters.labubu).toBe(labubuDef);
     expect(characters.twinkle).toBe(twinkleDef);
   });

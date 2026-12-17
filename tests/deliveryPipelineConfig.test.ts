@@ -82,12 +82,12 @@ describe('delivery pipeline explicit four-character plan', () => {
       'select-a.wav': { file: 'small-menu.bin' },
       'select-b.wav': { file: 'small-menu.bin' },
     }, {
-      labubu: { image: 'portrait-a.png' }, twinkle: { image: 'portrait-alias.png' },
-      luffy: { image: 'old-portrait-not-needed-on-title.png' },
+      luffy: { image: 'portrait-a.png' }, akainu: { image: 'portrait-alias.png' },
+      labubu: { image: 'old-portrait-not-needed-on-title.png' },
       rejected: { image: 'do-not-request.png', enabled: false },
     }, ['select-a.wav', 'select-b.wav'])).toEqual(['backdrop.webp', 'portrait.webp', 'small-menu.bin']);
-    expect(() => menuPreloadFiles({}, { labubu: { image: 'a.png' }, twinkle: { image: 'b.png' } })).toThrow('Missing menu preload asset');
-    expect(() => menuPreloadFiles({}, { labubu: { image: 'a.png', enabled: false }, twinkle: { image: 'b.png' } })).toThrow('Title art is unavailable');
+    expect(() => menuPreloadFiles({}, { luffy: { image: 'a.png' }, akainu: { image: 'b.png' } })).toThrow('Missing menu preload asset');
+    expect(() => menuPreloadFiles({}, { luffy: { image: 'a.png', enabled: false }, akainu: { image: 'b.png' } })).toThrow('Title art is unavailable');
   });
 
   it('derives the content-addressed name in check mode without writing a delivery file', () => {

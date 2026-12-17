@@ -33,6 +33,10 @@ async function packageFixture(delivered = true) {
   const root = await mkdtemp(resolve(tmpdir(), 'opf-crossover-package-'));
   await mkdir(resolve(root, 'scripts'));
   await copyFile(resolve('scripts/packagePages.mjs'), resolve(root, 'scripts/packagePages.mjs'));
+  for (const name of ['nonvoicePolicy1020.mjs', 'proceduralFxBridge1021.mjs']) {
+    await copyFile(resolve('scripts', name), resolve(root, 'scripts', name));
+  }
+  await write(root, 'src/audio/nonvoicePolicy1020.json', JSON.stringify({ retainedVoiceCharacterIds: ['hero'] }));
   const source = resolve(root, 'candidate');
   const output = resolve(root, 'output');
   await write(source, 'index.html', '<html>\n    <script type="module" src="./assets/app.js"></script>\n</html>');
@@ -210,7 +214,7 @@ describe('crossover release tools', () => {
   it('stops before creating an output when any declared character art is disabled', async () => {
     const fixture = await packageFixture();
     await write(fixture.root, 'src/render/anime/uiArtManifest.json', JSON.stringify({
-      characters: { hero: { image: 'assets/characters/hero/anime/ui.png', enabled: false, reviewStatus: 'blocked-user-review' } },
+      characters: { hero: { image: 'assets/characters/hero/anime/ui.png', pcRosterAccepted: true, enabled: false, reviewStatus: 'blocked-user-review' } },
     }));
     await expect(run(process.execPath, [resolve(fixture.root, 'scripts/packagePages.mjs'), fixture.source, fixture.output]))
       .rejects.toMatchObject({ stderr: expect.stringContaining('Disabled character art cannot enter a formal runtime package: hero (blocked-user-review)') });

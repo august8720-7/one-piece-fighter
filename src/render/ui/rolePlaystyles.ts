@@ -1,6 +1,7 @@
 import type { ControlMode, Facing, FighterDef } from '@core/index';
 import { keyLabel, type KeyBinding } from '@input/keymap';
 import { moveCommand } from './moveListData';
+import { ROSTER_PLAYSTYLES1020 } from './rosterTeaching1020';
 
 export interface RoleChoice { moveId: string; use: string }
 export interface RolePlaystyle { win: string; weakness: string; choices: readonly [RoleChoice, RoleChoice, RoleChoice] }
@@ -25,6 +26,7 @@ export const ROLE_PLAYSTYLES: Readonly<Record<string, RolePlaystyle>> = {
   shanks: { win: '站在刀距外诱空，踏步抓收招', weakness: '刺斩被防或打空，收招明显', choices: [
     { moveId: 'st_c', use: '刀距试探' }, { moveId: 'sp_step_thrust', use: '抓住收招' }, { moveId: 'sp_rising_guard', use: '截住跳入' },
   ] },
+  ...ROSTER_PLAYSTYLES1020,
 };
 
 export function roleChoiceCommand(def: FighterDef, moveId: string, bind: KeyBinding, mode: ControlMode, facing: Facing): string {

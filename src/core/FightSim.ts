@@ -331,8 +331,8 @@ export class FightSim {
       }
     }
     // 1. 输入 → 状态（hitstop 中冻结）；持续效果计时
-    this.updateFighter(f1, f2, input.p1);
-    this.updateFighter(f2, f1, input.p2);
+    this.updateFighter(f1, f2, input.p1, input.repressed?.[0]);
+    this.updateFighter(f2, f1, input.p2, input.repressed?.[1]);
     this.tickStatus(f1);
     this.tickStatus(f2);
 
@@ -660,9 +660,9 @@ export class FightSim {
     }
   }
 
-  private updateFighter(f: FighterState, opp: FighterState, bits: number): void {
-    const pressed = bits & ~f.bits;
-    f.prevBits = f.bits;
+  private updateFighter(f: FighterState, opp: FighterState, bits: number, repressed = 0): void {
+    f.prevBits = f.bits & ~(bits & repressed);
+    const pressed = bits & ~f.prevBits;
     f.bits = bits;
     this.pushHistory(f, bits);
 

@@ -10,6 +10,7 @@ import { adoptPresentation, legacyPresentation, presentationLabel, readPresentat
 import type { FightSceneData } from './FightScene';
 import { sharedDownloads } from '../assetDownloads';
 import { TITLE_CHARACTER_IDS } from '../ui/titleRoster';
+import { preloadOptionalAudio1020 } from '../../audio/nonvoicePolicy1020';
 
 export type PreloadData = FightSceneData & PresentationData & {
   destination?: 'Title' | 'CharacterSelect';
@@ -34,12 +35,23 @@ export class PreloadScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.generation++; });
     this.add.rectangle(0, 0, SCREEN_W, SCREEN_H, 0x0b1220).setOrigin(0);
     if (this.data_.failure?.length) { this.showFailure(this.data_.failure); return; }
-    const label = this.add.text(SCREEN_W / 2, SCREEN_H / 2, '正在载入人物与舞台…', { fontFamily: UI.font, fontSize: font(22), color: UI.dim, align: 'center' }).setOrigin(0.5);
-    const hint = this.add.text(SCREEN_W / 2, SCREEN_H / 2 + ui(90), '首次打开需要下载高清素材，较慢网络请稍候。', { fontFamily: UI.font, fontSize: font(15), color: UI.dim }).setOrigin(0.5);
     const active = (): boolean => generation === this.generation && this.scene.isActive();
     const data = this.data_;
     const profile = readPresentation(this.registry);
     const menu = profile.art === 'anime' && data.destination !== undefined;
+    const title = menu ? 'ONE PIECE   /   FIGHTER'
+      : `${characters[data.p1]?.name ?? data.p1}      VS      ${characters[data.p2]?.name ?? data.p2}`;
+    const stage = menu ? '正在准备菜单' : data.rolePractice ? '正在准备角色练习' : data.mode === 'training' ? '正在准备训练' : '正在准备比赛';
+    const heading = this.add.text(SCREEN_W / 2, ui(191), title, {
+      fontFamily: UI.display, fontSize: font(34), fontStyle: 'bold', color: UI.title,
+    }).setOrigin(0.5);
+    const track = this.add.rectangle(ui(253), ui(249), ui(454), ui(6), 0x294458).setOrigin(0, 0.5);
+    const fill = this.add.rectangle(ui(253), ui(249), ui(454), ui(6), 0x62d9f3).setOrigin(0, 0.5);
+    fill.displayWidth = 0;
+    const label = this.add.text(SCREEN_W / 2, ui(301), stage, { fontFamily: UI.font, fontSize: font(16), color: UI.text, align: 'center', lineSpacing: ui(4) }).setOrigin(0.5);
+    const hint = this.add.text(SCREEN_W / 2, ui(380), menu ? '首次打开会加载高清素材' : '对战中按 Esc 暂停，按 F11 查看招式', {
+      fontFamily: UI.font, fontSize: font(14), color: UI.dim,
+    }).setOrigin(0.5);
     const downloads = sharedDownloads(this.game ?? this.registry);
     const audio = sfx();
     audio.useDownloads(downloads);
@@ -50,10 +62,15 @@ export class PreloadScene extends Phaser.Scene {
       if (!active()) return;
       const bytes = progress.totalBytes === undefined ? `已完成 ${progress.completed} 份文件`
         : `${((progress.receivedBytes ?? 0) / 1_000_000).toFixed(1)} / ${(progress.totalBytes / 1_000_000).toFixed(1)} MB`;
-      label.setText(`${menu ? '正在准备菜单…' : '正在准备完整比赛…'}\n${bytes}${progress.retry ? '\n连接较慢，正在自动重试…' : ''}`);
+      const ratio = progress.totalBytes ? (progress.receivedBytes ?? 0) / progress.totalBytes : 0;
+      fill.displayWidth = ui(454) * Math.max(0, Math.min(1, ratio));
+      label.setText(`${stage}\n${bytes}${progress.retry ? '\n连接较慢，正在自动重试…' : ''}`);
     });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, unsubscribe);
-    const finish = (): void => { unsubscribe(); label.destroy(); hint.destroy(); };
+    const finish = (): void => {
+      unsubscribe();
+      for (const node of [label, hint, heading, track, fill]) node.destroy();
+    };
     const ids = data.destination === 'Title' && profile.art === 'anime' ? [...TITLE_CHARACTER_IDS]
       : data.destination ? Object.keys(characters) : [data.p1, data.p2];
     if (!menu) releaseUnusedFightAssets(this, ids);
@@ -71,7 +88,7 @@ export class PreloadScene extends Phaser.Scene {
     void Promise.all([
       loadCharacters(),
       loadPresentationAssets(this, downloads, menu ? 'menu' : 'fight', menu ? [] : ids),
-      data.retryAudio ? audio.retryFailed().then(loadAudio) : loadAudio(),
+      preloadOptionalAudio1020(() => data.retryAudio ? audio.retryFailed().then(loadAudio) : loadAudio()),
     ]).then(([characterResult, presentationAssets, audioResult]) => {
       if (generation !== this.generation || !this.scene.isActive()) return;
       const loaded = profile.art === 'anime' ? characterResult as AnimeLoadResult : undefined;
@@ -88,7 +105,8 @@ export class PreloadScene extends Phaser.Scene {
           issues.push(...result.issues);
         }
       }
-      if (profile.art === 'anime' && !audio.muted && audioResult.failed.length) issues.push(`声音未能载入：${audioResult.failed.join('、')}`);
+      this.registry.set('audioLoadDegradation1020', { stage: menu ? 'menu' : 'fight',
+        optional: true, failed: audioResult.failed, ...(audioResult.error ? { error: audioResult.error } : {}) });
       if (issues.length) { finish(); this.showFailure(issues); return; }
       finish();
       this.registry.set(PRESENTATION_LOAD, { ok: true, scope: profile.scope, art: profile.art, stage: menu ? 'menu' : 'fight' });

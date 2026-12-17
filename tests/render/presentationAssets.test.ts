@@ -4,6 +4,8 @@ import { loadPresentationAssets, PRESENTATION_ASSET_LOAD_RESULT, releaseUnusedFi
 import { adoptPresentation } from '../../src/render/presentation';
 
 vi.mock('../../src/render/deliveryManifest.json', () => ({ default: { version: 'fixtures', records: {} } }));
+// This fixture deliberately models the original four fighters with no released candidates.
+vi.mock('../../src/render/anime/uiArtManifest.json', () => ({ default: { characters: {} } }));
 
 vi.mock('phaser', () => ({ default: { Textures: { FilterMode: { LINEAR: 0, NEAREST: 1 } } } }));
 

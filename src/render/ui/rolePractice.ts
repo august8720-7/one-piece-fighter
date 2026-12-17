@@ -1,4 +1,5 @@
 import { Btn, px, SUBPIXEL, totalFrames, type FightSim, type PlayerIndex } from '@core/index';
+import { ROSTER_PRACTICES1020 } from './rosterTeaching1020';
 
 export type PracticeScript = 'stand' | 'guard' | 'dog' | 'route' | 'hop' | 'thrust';
 export interface RolePracticeDef {
@@ -6,6 +7,8 @@ export interface RolePracticeDef {
   opponent: string; distance: number; script: PracticeScript; routeEnd?: number;
   result?: 'reflect' | 'entry' | 'grab' | 'flurry' | 'push' | 'air' | 'recovery' | 'route';
   entryDistance?: number;
+  /** Explicit for new contracts; omission preserves the accepted six-role observers. */
+  contact?: 'body' | 'projectile';
 }
 
 export const ROLE_PRACTICES: readonly RolePracticeDef[] = [
@@ -27,6 +30,7 @@ export const ROLE_PRACTICES: readonly RolePracticeDef[] = [
   { id: 'shanks.blade_spacing', character: 'shanks', title: '刀距试探', moveId: 'st_c', goal: '松开方向，用普通重拳键出单手横斩打中。', failure: '松开方向，在刀能碰到的距离按重拳。', opponent: 'luffy', distance: 70, script: 'stand' },
   { id: 'shanks.thrust_recovery', character: 'shanks', title: '诱空抓收招', moveId: 'sp_step_thrust', goal: '先让对手突刺打空，再在其收招时用突刺命中。', failure: '等他刺空就踏步；等他站稳后再打已经太晚。', opponent: 'shanks', distance: 170, script: 'thrust', result: 'recovery' },
   { id: 'shanks.rising_jump', character: 'shanks', title: '上斩截跳', moveId: 'sp_rising_guard', goal: '木桩将向前小跳；在他离地时用迎击上斩打中。', failure: '等对方离地，把上斩放在跳来的路上。', opponent: 'luffy', distance: 75, script: 'hop', result: 'air' },
+  ...ROSTER_PRACTICES1020,
 ];
 
 export const practicesFor = (id: string): readonly RolePracticeDef[] => ROLE_PRACTICES.filter(practice => practice.character === id);
@@ -208,7 +212,7 @@ export class RolePracticeSession {
       } else if (p.result === 'push') {
         if (!event.projectile && !this.push) { this.push = { gap: Math.abs(p2.x - p1.x), x: p1.x, instance: p1.moveInstance }; this.message = '打中了，停手，看距离拉开。'; }
       } else if (p.result === 'air') {
-        if (!event.projectile && event.defenderBefore?.airborne) this.pass();
+        if (event.projectile === (p.contact === 'projectile') && event.defenderBefore?.airborne) this.pass();
         else this.fail('这次打在离地前或落地后；地面打飞不算截跳。');
       } else if (p.result === 'route') {
         if (event.projectile && event.defenderBefore?.state === 'walk_fwd' && !event.defenderBefore.airborne && (p.moveId === 'sp_inugami' || this.anchoredProjectile)) this.pass();
@@ -218,8 +222,8 @@ export class RolePracticeSession {
         if (!event.projectile && this.dummyWhiffed && this.dummyInstance === p2.moveInstance && before?.state === 'attack' && before.moveId === 'sp_step_thrust' && before.stateFrame >= recoveryStart(sim, 1, 'sp_step_thrust') && move && before.stateFrame < totalFrames(move)) this.pass();
         else this.fail(before?.state === 'attack' ? '这是抢先；先让对手刺空，再抓收招。' : '打中了，但他已站稳；下一次出手早一点。');
       } else {
-        const wantsProjectile = p.moveId === 'sp_tiny_star' || p.moveId === 'sp_ice_lance';
-        if (event.projectile === wantsProjectile && (!wantsProjectile || event.defenderBefore?.airborne === false) && !this.p1Airborne) this.pass();
+        const wantsProjectile = p.contact ? p.contact === 'projectile' : p.moveId === 'sp_tiny_star' || p.moveId === 'sp_ice_lance';
+        if (event.projectile === wantsProjectile && (!(wantsProjectile || p.contact) || event.defenderBefore?.airborne === false) && !this.p1Airborne) this.pass();
       }
       if (this.status !== 'running') return;
     }

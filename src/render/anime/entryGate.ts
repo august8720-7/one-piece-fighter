@@ -2,6 +2,8 @@ import type { FighterDef } from '@core/index';
 import type { AnimeCharacterAssets } from '../assets';
 import type { PresentationProfile } from '../presentation';
 import { createSampleFighter, validateFullCoverage, validateSampleCoverage } from './sampleMode';
+import { sanjiFullFxIssues1021 } from '../fx/sanjiFullFx1021';
+import { zoroFullFxIssues1023 } from '../fx/zoroFullFx1023';
 
 export interface AnimeEntryResult {
   ok: boolean;
@@ -36,6 +38,7 @@ export function evaluateAnimeEntry(
     if (coverage.missingStates.length) issues.push(`${def.name}缺少动作：${coverage.missingStates.join('、')}`);
     if (coverage.missingMoves.length) issues.push(`${def.name}缺少招式：${coverage.missingMoves.join('、')}`);
     issues.push(...coverage.errors.map(error => `${def.name}：${error}`));
+    if (profile.scope === 'full') issues.push(...sanjiFullFxIssues1021(def, runtime), ...zoroFullFxIssues1023(def, runtime));
   }
   return { ok: issues.length === 0, kind: issues.length ? 'coverage-error' : 'ready', issues: [...new Set(issues)], scope: profile.scope };
 }

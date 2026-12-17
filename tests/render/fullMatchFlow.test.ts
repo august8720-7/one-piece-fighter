@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Phaser from 'phaser';
 import { Btn, FightSim, px, totalFrames, type FighterDef, type ControlModes } from '../../src/core';
 import { akainuDef, luffyDef } from '../../src/characters';
+import { luffyGear5 } from '../../src/characters/luffy/gear5';
+import { DELIVERY_VERSION } from '../../src/render/assetDownloads';
+import { formRuntime } from './formRuntimeFixture';
 import { defaultKeyConfig } from '../../src/input/keymap';
 import { DEFAULT_ANIMS, type AnimeRuntimeManifest } from '../../src/render/animations';
 import { ANIME_CHARACTERS, ANIME_ERRORS, SPRITE_KEYS, type AnimeCharacterAssets } from '../../src/render/assets';
@@ -51,9 +54,10 @@ const data: FightSceneData = { p1: 'luffy', p2: 'akainu', mode: 'versus', diffic
 /** Synthetic schema fixtures exercise scene routing only; these do not constitute usable game art. */
 function completeRuntime(def: FighterDef): AnimeRuntimeManifest {
   const runtime: AnimeRuntimeManifest = { schemaVersion: 1, characterId: def.id, style: 'anime', continuous: true, atlas: { image: 'atlas.png', data: 'atlas.json' }, anims: {}, attachments: {} };
-  const names = new Set([...Object.keys(DEFAULT_ANIMS), ...def.moves.map(move => move.id)]);
+  const moves = def.id === 'luffy' ? [...def.moves, luffyGear5.awakening] : def.moves;
+  const names = new Set([...Object.keys(DEFAULT_ANIMS), ...moves.map(move => move.id)]);
   for (const name of names) {
-    const move = def.moves.find(move => move.id === name);
+    const move = moves.find(move => move.id === name);
     runtime.anims[name] = { frames: 1, fps: 60, loop: !move, pixelArt: false, exposures: [{ frame: 0, ticks: move ? totalFrames(move) : 8 }], ...(move?.throwData ? { throwExposures: [{ frame: 0, ticks: move.throwData.duration ?? totalFrames(move) }] } : {}) };
     runtime.attachments[`${def.id}/${name}/0`] = { size: { width: 80, height: 160 }, root: { x: 40, y: 160 }, sockets: {} };
   }
@@ -95,14 +99,21 @@ function configure<T extends Phaser.Scene>(scene: T, values = registry()) {
     scale: { width: 960, height: 540 },
     textures: { exists: () => true, get: () => ({ has: () => true }) },
     add: { container: () => add('container'), graphics: () => add('graphics'), rectangle: () => add('rectangle'), sprite: () => add('sprite'), image: () => add('image'), text: (_x: number, _y: number, label: string) => add('text', label) },
-    input: { keyboard: { on: vi.fn() } },
+    input: { keyboard: { on: vi.fn(), addCapture: vi.fn(), removeCapture: vi.fn() } },
     game: { events: { on: vi.fn(), off: vi.fn() } }, events: { once: vi.fn() },
   });
   return { scene, navigation, values, displays };
 }
+function installedPair(): AnimeCharacterAssets {
+  return {
+    luffy: { key: 'fixture-luffy', runtime: completeRuntime(luffyDef), deliveryVersion: DELIVERY_VERSION,
+      forms: { gear5: { key: 'fixture-form', runtime: formRuntime(), deliveryVersion: DELIVERY_VERSION } } },
+    akainu: { key: 'fixture-akainu', runtime: completeRuntime(akainuDef), deliveryVersion: DELIVERY_VERSION },
+  };
+}
 function fight(entry: FightSceneData = data) {
   const fixture = configure(new FightScene());
-  const assets: AnimeCharacterAssets = { luffy: { key: 'fixture-luffy', runtime: completeRuntime(luffyDef) }, akainu: { key: 'fixture-akainu', runtime: completeRuntime(akainuDef) } };
+  const assets = installedPair();
   fixture.values.set(ANIME_CHARACTERS, assets);
   fixture.values.set(ANIME_ERRORS, {});
   fixture.values.set(SPRITE_KEYS, { luffy: 'fixture-pixel-luffy', akainu: 'fixture-pixel-akainu' });
@@ -194,7 +205,7 @@ describe('complete anime match routing after legitimate coverage readiness', () 
 
   it('missing full-mode action still prevents FightSim creation; full mode does not become a sample', () => {
     const current = configure(new FightScene());
-    const assets: AnimeCharacterAssets = { luffy: { key: 'fixture-luffy', runtime: completeRuntime(luffyDef) }, akainu: { key: 'fixture-akainu', runtime: completeRuntime(akainuDef) } };
+    const assets = installedPair();
     delete assets.akainu!.runtime.anims.win;
     current.values.set(ANIME_CHARACTERS, assets);
     current.scene.create({ ...data, mode: 'cpu' });
@@ -243,7 +254,7 @@ describe('complete anime match routing after legitimate coverage readiness', () 
     const menu = configure(new MenuScene(), values);
     menu.scene.init({ ...profile, scope: 'sample' });
     menu.scene.create();
-    Object.assign(menu.scene, { step: { advance: () => 1 }, menu: { index: 2, update: () => 'select' } });
+    Object.assign(menu.scene, { step: { advance: () => 1 }, menu: { index: 0, update: () => 'select' } });
     menu.scene.update(0, 1000 / 60);
     const selected = menu.navigation.start.mock.calls[0]![1];
     expect(selected).toMatchObject({ ...profile, mode: 'cpu' });

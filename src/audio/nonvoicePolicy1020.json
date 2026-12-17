@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "stage": "23-person-nonvoice-first",
+  "decisionDate": "2026-10-20",
+  "audioFailureBlocksEntry": false,
+  "retainedVoiceCharacterIds": ["luffy", "akainu", "labubu", "twinkle", "aokiji", "shanks"],
+  "rosterCharacterIds": ["luffy", "akainu", "labubu", "twinkle", "aokiji", "kizaru", "fujitora", "ryokugyu", "garp", "shanks", "zoro", "sanji", "whitebeard", "bigmom", "kaido", "sengoku", "blackbeard", "roger", "rocks", "shiki", "rayleigh", "gaban", "beckman"],
+  "note": "Voice production/review is deferred by user. Preserve previously accepted six-character voices, BGM and SFX. This policy grants no artwork, gameplay or publication acceptance."
+}

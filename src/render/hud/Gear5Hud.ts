@@ -15,8 +15,14 @@ export class Gear5Hud {
       padding: { x: ui(4), y: ui(2) }, wordWrap: { width: ui(310) }, align: side ? 'right' : 'left',
     }).setOrigin(side ? 1 : 0, 0).setDepth(58)) as [Phaser.GameObjects.Text, Phaser.GameObjects.Text];
   }
-  draw(sim: FightSim, bindings: AwakeningBindings): void {
+  draw(sim: FightSim, bindings: AwakeningBindings, hideForDrill = false, humanOpponent = true, minimal = false): void {
     for (const side of [0, 1] as const) {
+      const fighter = sim.state.fighters[side];
+      const inactiveOpponent = side === 1 && !humanOpponent && !fighter.form && fighter.awakeningStarted === null &&
+        !(fighter.fatigueSource === 'gear5' && fighter.fatigueFrames > 0);
+      const quiet = minimal && !fighter.form && fighter.awakeningStarted === null && fighter.fatigueSource !== 'gear5'
+        && sim.awakeningAvailability(side) !== 'ready' && sim.state.frame - (sim.awakeningFeedback[side]?.frame ?? -1000) > 90;
+      if (hideForDrill || inactiveOpponent || quiet) { this.labels[side].setVisible(false); continue; }
       const code = bindings[side ? 'p2' : 'p1'];
       const status = gear5Status(sim, side, code ? keyLabel(code) : '未绑定/手柄LT');
       const label = this.labels[side];

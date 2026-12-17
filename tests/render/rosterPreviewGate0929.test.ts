@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('../../src/render/anime/uiArtManifest.json', () => ({ default: { characters: {} } }));
 import { totalFrames } from '../../src/core';
 import { characters } from '../../src/characters';
 import { aokijiDef } from '../../src/characters/aokiji/def';

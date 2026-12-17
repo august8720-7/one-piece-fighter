@@ -1,6 +1,11 @@
 import type { MoveData } from '@core/index';
 import type { MovePresentation, ProjectilePresentation } from './movePresentation';
 import { releasedPcRosterIds } from '../../characters/rosterAvailability1004';
+import type { AnimeRuntimeManifest } from '../animations';
+import { proceduralMoveIssues1021 } from './proceduralProjectileFx1021';
+import { zoroWindIssues1021 } from './zoroWindFx1021';
+import { kizaruFootLightIssues1021 } from './kizaruFootLight1021';
+import { zoroAsuraIssues1021 } from './zoroAsuraFx1021';
 
 /** Paths/frames are an authoring contract, never evidence that the files exist. */
 export interface RosterFxCandidate {
@@ -21,6 +26,18 @@ export function rosterFxPreviewEnabled(
 }
 
 export const ROSTER_FX_CANDIDATES: Readonly<Record<string, RosterFxCandidate>> = {
+  fujitora: {
+    image: 'assets/fx/fujitora/atlas.png', atlas: 'assets/fx/fujitora/atlas.json',
+    runtime: 'assets/fx/fujitora/fx-runtime.json',
+    frames: ['gravity_wave', 'gravity_impact'],
+    moves: {
+      sp_horizontal_gravity: { body: 'gravity_wave', impact: 'gravity_impact' },
+    },
+    projectiles: {
+      fujitora_gravity_wave: { character: 'fujitora', frame: 'gravity_wave', fadeFrame: 'gravity_impact',
+        widthScale: 1, heightScale: 1, offsetX: 0, offsetY: 0, contactBody: true },
+    },
+  },
   aokiji: {
     image: 'assets/fx/aokiji/atlas.png', atlas: 'assets/fx/aokiji/atlas.json',
     runtime: 'assets/fx/aokiji/fx-runtime.json',
@@ -116,7 +133,15 @@ export function rosterMoveFxReferences(characterId: string, move: MoveData): rea
 }
 
 /** New detached projectiles require an explicit mapping and actual loaded frames. */
-export function rosterMoveFxIssues(characterId: string, move: MoveData, hasFrame?: FxFrameAvailable): string[] {
+export function rosterMoveFxIssues(characterId: string, move: MoveData, hasFrame?: FxFrameAvailable, runtime?: AnimeRuntimeManifest): string[] {
+  const asura = zoroAsuraIssues1021(characterId, move, runtime);
+  if (asura) return rosterFxAvailable(characterId) ? asura : ['候选V紫气势仅在开发预览开放'];
+  const footLight = kizaruFootLightIssues1021(characterId, move, runtime);
+  if (footLight) return rosterFxAvailable(characterId) ? footLight : ['候选鞋光仅在开发预览开放'];
+  const wind = zoroWindIssues1021(characterId, move, runtime);
+  if (wind) return rosterFxAvailable(characterId) ? wind : ['候选道具特效仅在开发预览开放'];
+  const procedural = proceduralMoveIssues1021(characterId, move, runtime);
+  if (procedural) return rosterFxAvailable(characterId) ? procedural : ['候选道具特效仅在开发预览开放'];
   const candidate = ROSTER_FX_CANDIDATES[characterId];
   if (RELEASE_CHARACTERS.has(characterId) || (!move.projectiles?.length && !candidate?.moves[move.id])) return [];
   if (!rosterFxAvailable(characterId)) return ['候选道具特效仅在开发预览开放'];

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { menuPreloadFiles } from './scripts/menuPreload';
 import { resolveDeliveryRecords, type DeliveryDefinition } from './src/render/deliveryFormats';
+import { stageAudioAllowed1020, stageVoiceFileAllowed1020, withNonvoicePolicy1020 } from './src/audio/nonvoicePolicy1020';
 
 interface AudioCueRecord { files: string[]; characterId?: string; group?: string }
 interface SemanticCheck { sha256: string; bytes: number }
@@ -28,7 +29,7 @@ export function semanticAudioCatalog(samples: unknown, overlay: unknown, selecte
       const check = value.fileChecks[file];
       if (!check || !/^[a-f0-9]{64}$/i.test(check.sha256 ?? '') || !Number.isSafeInteger(check.bytes) || check.bytes <= 0) throw new Error(`Missing semantic dialogue integrity: ${file}`);
       if (!value.lines.some(line => line?.file === file && line.transcriptVerified === true && typeof line.translation === 'string' && line.translation.trim())) throw new Error(`Unverified semantic dialogue line: ${file}`);
-      if (!selected.includes(match[1]!)) continue;
+      if (!selected.includes(match[1]!) || !stageAudioAllowed1020(id, cue)) continue;
       const bytes = readAudio(file);
       if (bytes.byteLength !== check.bytes || createHash('sha256').update(bytes).digest('hex') !== check.sha256.toLowerCase()) throw new Error(`Semantic dialogue exact audio mismatch: ${file}`);
       checks[file] = { sha256: check.sha256.toLowerCase(), bytes: check.bytes };
@@ -38,7 +39,7 @@ export function semanticAudioCatalog(samples: unknown, overlay: unknown, selecte
     const owner = cue.characterId ?? (id.startsWith('voice.') ? id.split('.')[1] : undefined);
     return !owner || selected.includes(owner);
   }));
-  return { cues, checks };
+  return { cues: withNonvoicePolicy1020(cues), checks };
 }
 
 export function verifySemanticDeliveryRecords(records: Readonly<Record<string, DeliveryDefinition>>, checks: Readonly<Record<string, SemanticCheck>>): void {
@@ -96,6 +97,9 @@ export default defineConfig(({ mode }) => {
       const root = new URL('./', import.meta.url);
       const readJson = (path: string) => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
       const delivery = readJson('src/render/deliveryManifest.json') as { version: string; records: Record<string, DeliveryDefinition> };
+      for (const [logical, record] of Object.entries(delivery.records)) {
+        if (!stageVoiceFileAllowed1020(logical) || !stageVoiceFileAllowed1020(record.source)) throw new Error(`Deferred character voice in delivery: ${logical}`);
+      }
       resolveDeliveryRecords(delivery.records, 'webp');
       const ui = readJson('src/render/anime/uiArtManifest.json');
       const audio = buildAudio(root, Object.keys(ui.characters));

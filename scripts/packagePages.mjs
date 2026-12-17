@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stageAudioAllowed1020, assertStageDelivery1020 } from './nonvoicePolicy1020.mjs';
+import { loadProceduralFxReceipts1021, assertProceduralFxChoice1021, assertProceduralFxSnapshot1021 } from './proceduralFxBridge1021.mjs';
 
 function mergedSemanticAudio(samples, overlay, selected) {
   const object = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -15,12 +17,12 @@ function mergedSemanticAudio(samples, overlay, selected) {
       const check = overlay.fileChecks[file];
       if (!object(check) || !/^[a-f0-9]{64}$/i.test(check.sha256 ?? '') || !Number.isSafeInteger(check.bytes) || check.bytes <= 0) throw new Error(`Missing semantic dialogue integrity: ${file}`);
       if (!overlay.lines.some(line => line?.file === file && line.transcriptVerified === true && typeof line.translation === 'string' && line.translation.trim())) throw new Error(`Unverified semantic dialogue line: ${file}`);
-      if (selected.includes(match[1])) checks[file] = { sha256: check.sha256.toLowerCase(), bytes: check.bytes };
+      if (selected.includes(match[1]) && stageAudioAllowed1020(id, cue)) checks[file] = { sha256: check.sha256.toLowerCase(), bytes: check.bytes };
     }
   }
   const cues = Object.fromEntries(Object.entries({ ...samples.cues, ...overlay.cues }).filter(([id, cue]) => {
     const owner = cue.characterId ?? (id.startsWith('voice.') ? id.split('.')[1] : undefined);
-    return !owner || selected.includes(owner);
+    return (!owner || selected.includes(owner)) && stageAudioAllowed1020(id, cue);
   }));
   return { cues, checks };
 }
@@ -91,6 +93,7 @@ if (disabledCharacters.length) {
 }
 const deliveryBuild = existsSync(path.join(source, 'delivery-build.json')) ? readJson(path.join(source, 'delivery-build.json')) : null;
 const delivery = readJson(path.join(root, 'src/render/deliveryManifest.json'));
+assertStageDelivery1020(delivery.records);
 const characterIds = Object.keys(ui.characters ?? {});
 if (!characterIds.length) throw new Error('No declared runtime characters');
 const deliveryUrls = Object.keys(delivery.records);
@@ -105,16 +108,27 @@ const physicalDeliveryRecords = Object.entries(delivery.records).flatMap(([logic
   return alternate ? [record, alternate] : [record];
 });
 const characterFxUrls = id => deliveryUrls.filter(url => url.startsWith(`assets/fx/${id}.`) || url.startsWith(`assets/fx/${id}/`));
+const proceduralPaths = process.argv.flatMap((arg, index) => {
+  if (arg !== '--procedural-fx-receipt') return [];
+  const file = process.argv[index + 1];
+  if (!file || file.startsWith('--')) throw new Error('Missing --procedural-fx-receipt path');
+  return [file];
+});
+const proceduralFx = loadProceduralFxReceipts1021(proceduralPaths, root);
+for (const id of new Set([...Object.keys(proceduralFx), ...Object.keys(delivery.proceduralFx ?? {})]))
+  if (!characterIds.includes(id)) throw new Error(`Unselected procedural FX dependency: ${id}`);
+const verifyFx = (id, urls, rawRoot) => assertProceduralFxChoice1021(id, urls, delivery.proceduralFx?.[id], proceduralFx[id], delivery.records, rawRoot);
+
 if (deliveryBuild) {
   if (deliveryBuild.version !== delivery.version) throw new Error('Delivery build version differs from packaging manifest');
   for (const id of characterIds) {
     const runtime = `assets/characters/${id}/anime/runtime.json`;
     const uiImage = ui.characters[id]?.image;
     const fx = characterFxUrls(id);
-    if (!delivery.records[runtime] || !uiImage || !delivery.records[uiImage]
-      || !fx.some(url => url.endsWith('.json')) || !fx.some(url => /\.(png|webp)$/.test(url))) {
+    if (!delivery.records[runtime] || !uiImage || !delivery.records[uiImage]) {
       throw new Error(`Incomplete declared delivery character: ${id}`);
     }
+    verifyFx(id, fx);
   }
   if (characterIds.some(id => !['luffy', 'akainu'].includes(id))) {
     for (const file of ['assets/fx/common/atlas.png', 'assets/fx/common/atlas.json']) {
@@ -144,7 +158,7 @@ if (!deliveryBuild) for (const id of characterIds) {
   }
   add(ui.characters[id].image);
   const fx = characterFxUrls(id);
-  if (!fx.some(url => url.endsWith('.json')) || !fx.some(url => /\.(png|webp)$/.test(url))) throw new Error(`Incomplete declared FX bundle: ${id}`);
+  verifyFx(id, fx, source);
   for (const file of fx) add(file);
 }
 if (!deliveryBuild && characterIds.some(id => !['luffy', 'akainu'].includes(id))) {
@@ -190,6 +204,7 @@ assertAudioSnapshot();
 // Keep each attempt intact, and write the full inventory before copying anything.
 if (existsSync(release)) throw new Error(`Release already exists: ${release}`);
 mkdirSync(release, { recursive: true });
+for (const receipt of Object.values(proceduralFx)) assertProceduralFxSnapshot1021(receipt, root);
 writeFileSync(path.join(release, 'copy-before.json'), JSON.stringify({ source, files: manifest }, null, 2));
 for (const entry of manifest) {
   const destination = safePath(site, entry.file);
@@ -223,6 +238,7 @@ const report = {
   createdAt: new Date().toISOString(), source, site,
   defaultPresentation: { art: 'anime', scope: 'full', quality: 'high' },
   gameCodeUnchanged: true,
+  proceduralFx: delivery.proceduralFx ?? {},
   semanticDialogue: { sha256: semanticAudioSha, baseSha256: baseAudioSha, selectedFiles: Object.keys(semantic.checks).sort() },
   fileCount: published.length,
   totalBytes: published.reduce((total, item) => total + item.bytes, 0),

@@ -1,13 +1,21 @@
 import Phaser from 'phaser';
-import { GROUND_Y, SUBPIXEL, toWorldBox, type FightSim, type HitEvent, type PlayerIndex, type ProjectileEndEvent, type ProjectileState, type WorldState } from '@core/index';
+import { GROUND_Y, SUBPIXEL, firstActiveFrame, toWorldBox, type FightSim, type HitEvent, type PlayerIndex, type ProjectileEndEvent, type ProjectileState, type WorldState } from '@core/index';
 import { RENDER_SCALE, UI_SCALE } from '../screen';
 import { MOVE_PRESENTATIONS, PROJECTILE_PRESENTATIONS, moveBodyVisual, projectileAnimationAge, projectileMoveMaterial, type ProjectileVisualPose } from './movePresentation';
 import { hasPresentationRuntime, presentationAnimationDuration, resolvePresentationFrame } from './fxRuntime';
 import type { AttachmentPoint } from '../animations';
 import { drawGear5Material, gear5MaterialFor } from './gear5MaterialFx1017';
 import { drawSanjiHakiImpact, drawSanjiHakiWave, sanjiHakiContact, sanjiHakiPhase, SANJI_HAKI_PRESENTATION } from './sanjiHakiFx1019';
+import { sanjiFootFirePose, sanjiFootFirePresentation } from './sanjiFootFireFx1019';
+import { drawProceduralEmitter1021, drawProceduralProjectile1021, proceduralEmitterActive1021,
+  proceduralEmitterPoint1021, proceduralMoveStyle1021, proceduralProjectileStyle1021,
+  PROJECTILE_EMITTER_SOCKET1021, type ProceduralProjectileStyle } from './proceduralProjectileFx1021';
+import { drawZoroWind1021, zoroWindActive1021, zoroWindPose1021, ZORO_WIND_PRESENTATION1021 } from './zoroWindFx1021';
+import { drawKizaruFootLight1021, kizaruFootLightPose1021, kizaruFootLightApplies1023 } from './kizaruFootLight1021';
+import { drawZoroAsura1021, zoroAsuraPhase1021, zoroAsuraPose1021, ZORO_ASURA1021 } from './zoroAsuraFx1021';
 
 interface Burst { character: string; frame: string; x: number; y: number; width: number; height: number; life: number; total: number; facing: number; ground: boolean; fixedScale?: boolean; reflected?: boolean; opacity?: number }
+interface ProceduralEnd { style: ProceduralProjectileStyle; x: number; y: number; width: number; height: number; facing: number; reflected: boolean; life: number; total: number }
 
 /** Reused texture instances; timings follow simulation steps, positions remain in world space. */
 export class SkillEffects {
@@ -18,6 +26,8 @@ export class SkillEffects {
   private materialGraphics: Phaser.GameObjects.Graphics | null = null;
   private hakiGraphics: Phaser.GameObjects.Graphics | null = null;
   private readonly hakiContacts: { x: number; y: number; life: number; facing: number }[] = [];
+  private proceduralGraphics: Phaser.GameObjects.Graphics | null = null;
+  private readonly proceduralEnds: ProceduralEnd[] = [];
   constructor(private readonly scene: Phaser.Scene, private readonly worldLayer?: Phaser.GameObjects.Container) {}
 
   private image(character: string, reference: string, x: number, y: number, width: number, height: number, facing = 1, alpha = 1, originY = 0.5, depth = 35, age: number | null = 0): boolean {
@@ -39,6 +49,7 @@ export class SkillEffects {
   tick(): void {
     for (let i = this.bursts.length - 1; i >= 0; i--) if (--this.bursts[i]!.life <= 0) this.bursts.splice(i, 1);
     for (let i = this.hakiContacts.length - 1; i >= 0; i--) if (--this.hakiContacts[i]!.life <= 0) this.hakiContacts.splice(i, 1);
+    for (let i = this.proceduralEnds.length - 1; i >= 0; i--) if (--this.proceduralEnds[i]!.life <= 0) this.proceduralEnds.splice(i, 1);
   }
 
   clear(): void {
@@ -48,6 +59,8 @@ export class SkillEffects {
     this.materialGraphics?.clear().setVisible(false);
     this.hakiContacts.length = 0;
     this.hakiGraphics?.clear().setVisible(false);
+    this.proceduralEnds.length = 0;
+    this.proceduralGraphics?.clear().setVisible(false);
   }
 
   private burst(character: string, frame: string, x: number, y: number, width: number, height: number, life: number, facing = 1, ground = false, visual?: Pick<Burst, 'fixedScale' | 'reflected' | 'opacity'>): void {
@@ -94,6 +107,19 @@ export class SkillEffects {
   }
 
   projectileEnd(event: ProjectileEndEvent, pose?: ProjectileVisualPose): void {
+    const procedural = proceduralProjectileStyle1021(event.kind);
+    if (procedural) {
+      if (['round_end', 'round_reset', 'position_reset'].includes(event.reason)) {
+        this.proceduralEnds.length = 0; return;
+      }
+      // A real prior/birth-step pose supplies this box. Missing pose never invents one.
+      if (!pose) return;
+      const box = toWorldBox(pose.box, event.x, event.y, pose.facing);
+      if (this.proceduralEnds.length >= 32) this.proceduralEnds.shift();
+      this.proceduralEnds.push({ style: procedural, x: box.x + box.w / 2, y: box.y + box.h / 2,
+        width: box.w / SUBPIXEL, height: box.h / SUBPIXEL, facing: pose.facing, reflected: pose.reflected, life: 6, total: 6 });
+      return;
+    }
     const style = PROJECTILE_PRESENTATIONS[event.kind];
     if (!style) return;
     if (style.contactBody && pose && (event.reason === 'hit' || event.reason === 'block' || event.reason === 'clash')) {
@@ -114,7 +140,15 @@ export class SkillEffects {
     // hit/block/clash have their own contact event; resets are silent cleanups.
   }
 
-  begin(): void { this.cursor = 0; this.materialGraphics?.clear().setVisible(false); this.hakiGraphics?.clear().setVisible(false); }
+  begin(): void { this.cursor = 0; this.materialGraphics?.clear().setVisible(false); this.hakiGraphics?.clear().setVisible(false); this.proceduralGraphics?.clear().setVisible(false); }
+
+  private proceduralMaterial(): Phaser.GameObjects.Graphics {
+    if (!this.proceduralGraphics) {
+      this.proceduralGraphics = this.scene.add.graphics().setDepth(35);
+      this.worldLayer?.add(this.proceduralGraphics);
+    }
+    return this.proceduralGraphics.setVisible(true);
+  }
 
   private hakiMaterial(): Phaser.GameObjects.Graphics {
     if (!this.hakiGraphics) {
@@ -125,6 +159,14 @@ export class SkillEffects {
   }
 
   projectile(p: ProjectileState, sim: FightSim, sx: (x: number) => number, sy: (y: number) => number): boolean {
+    const procedural = proceduralProjectileStyle1021(p.kind);
+    if (procedural) {
+      const b = sim.projectileBox(p);
+      drawProceduralProjectile1021(this.proceduralMaterial(), procedural,
+        { x: sx(b.x + b.w / 2), y: sy(b.y + b.h / 2), width: b.w / SUBPIXEL * RENDER_SCALE,
+          height: b.h / SUBPIXEL * RENDER_SCALE, facing: p.facing, reflected: p.reflected }, sim.state.frame);
+      return true;
+    }
     const style = PROJECTILE_PRESENTATIONS[p.kind];
     if (!style) return false;
     const b = sim.projectileBox(p);
@@ -178,6 +220,57 @@ export class SkillEffects {
         continue;
       }
       if (!move || f.state !== 'attack') continue;
+      if (id === ZORO_ASURA1021.characterId && move.id === ZORO_ASURA1021.moveId) {
+        const phase = zoroAsuraPhase1021(id, f.state, move, f.stateFrame);
+        const pose = zoroAsuraPose1021(screenSocket?.(f.player, 'weapon_grip'), screenSocket?.(f.player, 'weapon_tip'), this.worldLayer);
+        if (phase && pose) drawZoroAsura1021(this.proceduralMaterial(), pose, phase, RENDER_SCALE);
+        continue;
+      }
+      if (id === 'zoro' && move.id === 'sp_dragon_twister') {
+        const pose = zoroWindPose1021(ZORO_WIND_PRESENTATION1021.sockets.map(name => screenSocket?.(f.player, name)), this.worldLayer);
+        if (pose && zoroWindActive1021(id, f.state, move.id, !!fd?.hitboxes?.length)) {
+          const boxes = fd!.hitboxes!.map(box => toWorldBox(box, f.x, f.y, f.facing));
+          const left = Math.min(...boxes.map(box => box.x)), top = Math.min(...boxes.map(box => box.y));
+          const right = Math.max(...boxes.map(box => box.x + box.w)), bottom = Math.max(...boxes.map(box => box.y + box.h));
+          drawZoroWind1021(this.proceduralMaterial(), pose,
+            { x: sx(left), y: sy(top), width: (right - left) / SUBPIXEL * RENDER_SCALE, height: (bottom - top) / SUBPIXEL * RENDER_SCALE },
+            f.stateFrame - firstActiveFrame(move), f.facing, RENDER_SCALE);
+        }
+        continue;
+      }
+      if (kizaruFootLightApplies1023(id, move.id)) {
+        const pose = kizaruFootLightPose1021(id, f.state, move.id, !!fd?.hitboxes?.length,
+          screenSocket?.(f.player, 'attack_foot_tip'), screenSocket?.(f.player, 'attack_ankle'), this.worldLayer);
+        if (pose) drawKizaruFootLight1021(this.proceduralMaterial(), pose, f.stateFrame, RENDER_SCALE);
+        continue;
+      }
+      const procedural = proceduralMoveStyle1021(id, move.id);
+      if (procedural) {
+        if (proceduralEmitterActive1021(id, move, f.stateFrame)) {
+          const point = proceduralEmitterPoint1021(screenSocket?.(f.player, PROJECTILE_EMITTER_SOCKET1021), this.worldLayer);
+          if (point) drawProceduralEmitter1021(this.proceduralMaterial(), procedural, point, RENDER_SCALE);
+        }
+        // No attached fallback from a logical spawn, root, hitbox or unrelated atlas body.
+        continue;
+      }
+      const footFire = sanjiFootFirePresentation(id, move.id);
+      if (footFire) {
+        const pose = sanjiFootFirePose(id, f.state, move.id, !!fd?.hitboxes?.length,
+          screenSocket?.(f.player, footFire.tipSocket),
+          screenSocket?.(f.player, footFire.ankleSocket), this.worldLayer);
+        if (pose) {
+          if (!this.materialGraphics) {
+            this.materialGraphics = this.scene.add.graphics().setDepth(35);
+            this.worldLayer?.add(this.materialGraphics);
+          }
+          this.materialGraphics.setVisible(true);
+          drawGear5Material(this.materialGraphics, 'fire', pose.tip, pose.ankle,
+            f.stateFrame, f.facing, RENDER_SCALE, footFire.palette);
+        }
+        // Missing current shoe points never fall through to a legacy body atlas or hitbox-based flame.
+        // The separate real-contact path remains responsible for the final Haki impact.
+        continue;
+      }
       const material = gear5MaterialFor(id, f.form, move.id, f.state, !!fd?.hitboxes?.length);
       if (material) {
         const palm = screenSocket?.(f.player, 'palm') ?? screenSocket?.(f.player, 'fist_center');
@@ -240,6 +333,9 @@ export class SkillEffects {
   }
 
   finish(sx: (x: number) => number, sy: (y: number) => number): void {
+    for (const end of this.proceduralEnds) drawProceduralProjectile1021(this.proceduralMaterial(), end.style,
+      { x: sx(end.x), y: sy(end.y), width: end.width * RENDER_SCALE, height: end.height * RENDER_SCALE,
+        facing: end.facing, reflected: end.reflected }, end.total - end.life, end.life / end.total * 0.65);
     for (const contact of this.hakiContacts) {
       drawSanjiHakiImpact(this.hakiMaterial(), { x: sx(contact.x), y: sy(contact.y) }, contact.life, RENDER_SCALE, contact.facing);
     }

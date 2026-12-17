@@ -10,7 +10,9 @@ const { candidate } = vi.hoisted(() => ({ candidate: {
   image: 'assets/fx/kizaru/atlas.png', atlas: 'assets/fx/kizaru/atlas.json', frames: ['beam', 'impact'],
   runtime: 'assets/fx/kizaru/fx-runtime.json', moves: {}, projectiles: {},
 } as RosterFxCandidate }));
-vi.mock('../../src/render/fx/rosterFxCandidates1003', () => ({ ROSTER_FX_CANDIDATES: { kizaru: candidate }, rosterFxPreviewEnabled: () => true }));
+vi.mock('../../src/render/fx/rosterFxCandidates1003', () => ({
+  ROSTER_FX_CANDIDATES: { kizaru: candidate }, availableRosterFx: () => [['kizaru', candidate]], rosterFxPreviewEnabled: () => true,
+}));
 vi.mock('../../src/render/deliveryManifest.json', () => ({ default: { version: 'synthetic-fx-contract', records: {} } }));
 vi.mock('phaser', () => ({ default: { Textures: { FilterMode: { LINEAR: 0 } } } }));
 

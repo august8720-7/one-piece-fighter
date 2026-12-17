@@ -1,5 +1,6 @@
 import type { FighterState, MoveData, ProjectileEndEvent, ProjectileState, WorldState } from '@core/index';
 import { availableRosterFx } from './rosterFxCandidates1003';
+import { PROCEDURAL_PROJECTILES1021, proceduralProjectileStyle1021 } from './proceduralProjectileFx1021';
 
 export interface MovePresentation {
   /** An actual atlas frame or an explicitly loaded FX runtime animation name. */
@@ -98,12 +99,13 @@ export const PROJECTILE_PRESENTATIONS: Readonly<Record<string, ProjectilePresent
   twinkle_shining_wave: { ...star('wave'), contactBody: true }, twinkle_symphony_star: star(),
 };
 const PROJECTILE_MOVE_MATERIAL: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(Object.values(PROCEDURAL_PROJECTILES1021).map(style => [style.moveId, style.characterId])),
   ...Object.fromEntries(availableRosterFx().flatMap(([id, entry]) => Object.keys(entry.moves).map(move => [move, id]))),
   sp_inugami: 'akainu', sp_meteor: 'akainu', sp_meteor_rain: 'akainu',
   sp_tiny_star: 'twinkle', sp_upward_spark: 'twinkle', sp_falling_star: 'twinkle',
   sp_star_rain: 'twinkle', sp_shining_wave: 'twinkle', ult_star_symphony: 'twinkle',
 };
-export const projectileMaterial = (kind: string): string | undefined => PROJECTILE_PRESENTATIONS[kind]?.character;
+export const projectileMaterial = (kind: string): string | undefined => proceduralProjectileStyle1021(kind)?.characterId ?? PROJECTILE_PRESENTATIONS[kind]?.character;
 export const projectileMoveMaterial = (moveId: string): string | undefined => PROJECTILE_MOVE_MATERIAL[moveId];
 
 export type ProjectileVisualPose = Pick<ProjectileState, 'box' | 'facing' | 'reflected'> & { animationAge?: number | null };

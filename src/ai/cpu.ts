@@ -99,6 +99,12 @@ export class Cpu {
     // 命中确认：必须在取消窗口内决策，不被中立决策间隔 / actionable 挡掉
     if (this.canCancelCombo(me)) {
       if (this.comboConsideredInstance !== me.moveInstance) {
+        const confirm = this.profile.followups.find(group => group.from.includes(me.moveId ?? ''))?.confirmHitId;
+        // A cancel window also opens on guard. A contact-specific route waits for its own real hit.
+        if (confirm !== undefined && (sim.currentFrame(me)?.hitId !== confirm || !opp.justHit ||
+          !sim.hits.some(hit => hit.attacker === this.player && hit.moveId === me.moveId && !hit.projectile && hit.kind === 'hit'))) {
+          return this.dequeue();
+        }
         this.comboConsideredInstance = me.moveInstance;
         const follow = this.decideFollowup(sim, me);
         if (follow) {
@@ -125,9 +131,15 @@ export class Cpu {
     if (this.script.length) return this.script.shift()!;
     if (this.hold) {
       if (--this.hold.frames <= 0) this.hold = null;
+      else if (this.hold.block) return (this.hold.bits & Btn.Down) | (me.facing === 1 ? Btn.Left : Btn.Right);
       else return this.hold.bits;
     }
 
+    // Don't let a guard expire between two hits of the same string. Keep the
+    // previously chosen height, so a real high/low mix-up still beats it.
+    if (me.state === 'block_stand' || me.state === 'block_crouch') {
+      return (me.facing === 1 ? Btn.Left : Btn.Right) | (me.bits & Btn.Down);
+    }
     if (!this.actionable(me)) return 0;
 
     if (this.frame < this.nextDecisionAt) return 0;
@@ -198,6 +210,9 @@ export class Cpu {
     }
 
     if (!this.roll(this.params.aggression)) {
+      if (this.profile.guardOnApproach && dist <= this.profile.midRange) {
+        return { kind: 'block', low: !opp.airborne && this.roll(75), frames: this.params.reaction };
+      }
       return this.roll(50) ? { kind: 'wait', frames: 6 } : { kind: 'walk', dir: dist < this.profile.closeRange ? -1 : 1, frames: 8 };
     }
     const zone = dist < this.profile.closeRange ? this.profile.close : dist < this.profile.midRange ? this.profile.mid : this.profile.far;

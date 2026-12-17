@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { adoptPresentation, legacyPresentation, presentationFromQuery, readPresentation, resolvePresentation } from '../../src/render/presentation';
+import { adoptPresentation, legacyPresentation, presentationFromQuery, readPresentation, releaseRosterVersion, resolvePresentation } from '../../src/render/presentation';
+import { NEW_PC_ROSTER_IDS } from '../../src/characters/rosterAvailability1004';
 
 describe('presentation navigation', () => {
   it('keeps art and quality through scenes that have no new data, including settings return', () => {
@@ -23,5 +24,23 @@ describe('presentation navigation', () => {
     const anime = presentationFromQuery(new URLSearchParams('art=anime&mode=training'));
     expect(legacyPresentation(anime)).toEqual({ art: 'legacy', scope: 'full', quality: 'high' });
     expect(anime.art).toBe('anime');
+  });
+
+  it('keeps the accepted original four and six release titles', () => {
+    const base = Object.fromEntries(['luffy', 'akainu', 'labubu', 'twinkle'].map(id => [id, { image: id }]));
+    expect(releaseRosterVersion(base)).toBe('四角色联动 · 0927');
+    expect(releaseRosterVersion({ ...base, aokiji: { pcRosterAccepted: true }, shanks: { pcRosterAccepted: true } })).toBe('六人联动 · 1017');
+  });
+
+  it('counts seven accepted fighters and excludes unaccepted, disabled and unknown entries', () => {
+    const seven = Object.fromEntries(['luffy', 'akainu', 'labubu', 'twinkle', 'aokiji', 'shanks', 'sanji']
+      .map(id => [id, { image: id, pcRosterAccepted: true }]));
+    expect(releaseRosterVersion({ ...seven, zoro: { pcRosterAccepted: false }, kizaru: { pcRosterAccepted: true, enabled: false }, unknown: { pcRosterAccepted: true } })).toBe('7人联动');
+  });
+
+  it('continues counting the full 23-person roster when every actual entry is accepted', () => {
+    const complete = Object.fromEntries(['luffy', 'akainu', 'labubu', 'twinkle', ...NEW_PC_ROSTER_IDS]
+      .map(id => [id, { image: id, pcRosterAccepted: true }]));
+    expect(releaseRosterVersion(complete)).toBe('23人联动');
   });
 });

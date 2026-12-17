@@ -54,7 +54,7 @@ describe('explicit semantic dialogue delivery1017', () => {
     expect(menuPreloadFiles({
       'assets/stages/marineford/backdrop.webp': { file: 'back.webp' }, a: { file: 'a.webp' }, b: { file: 'b.webp' },
       [file]: { file: 'small-menu.bin' }, 'assets/audio/voice/luffy/intro1017.wav': { file: 'battle.bin' },
-    }, { labubu: { image: 'a' }, twinkle: { image: 'b' } }, selections)).toEqual(['back.webp', 'a.webp', 'b.webp', 'small-menu.bin']);
+    }, { luffy: { image: 'a' }, akainu: { image: 'b' } }, selections)).toEqual(['back.webp', 'a.webp', 'b.webp', 'small-menu.bin']);
   });
   it('requires new logical records with the exact original identity and valid bank bounds', () => {
     const expected = { [file]: { sha256: hash(bytes), bytes: bytes.byteLength } };

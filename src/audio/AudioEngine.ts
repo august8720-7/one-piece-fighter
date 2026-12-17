@@ -7,6 +7,7 @@ import { rosterCandidateEventCues, verifyRosterVoiceCandidate, withRosterVoiceCa
 import { rosterReleaseEventCues, verifyRosterReleaseAudio } from './rosterSfx1004';
 import { verifySemanticDialogue, withSemanticDialogue } from './semanticDialogue1017';
 import { withAvailableRosterAudio } from '../characters/rosterAvailability1004';
+import { withNonvoicePolicy1020 } from './nonvoicePolicy1020';
 import type { PresentationAudioEvent, VoicePlayback } from './audioTypes';
 import { deliveryRecord, type AssetDownloads } from '../render/assetDownloads';
 import type { AudioCue, AudioFailureKind, AudioGroup, AudioHudState, AudioPreloadReport, AudioSettings, AudioTraceEntry, CueCatalog, FightAudioEvent, SfxKind } from './audioTypes';
@@ -101,7 +102,7 @@ export class AudioEngine {
 
   constructor(options: AudioEngineOptions = {}) {
     this.music = new MusicPlayer(options.musicCatalog, options.mediaFactory);
-    this.catalog = createCueCatalog(withAvailableRosterAudio(options.catalog ?? withSemanticDialogue(withRosterVoiceCandidates(sampleManifest.cues as unknown as CueCatalog))));
+    this.catalog = createCueCatalog(withNonvoicePolicy1020(withAvailableRosterAudio(options.catalog ?? withSemanticDialogue(withRosterVoiceCandidates(sampleManifest.cues as unknown as CueCatalog)))));
     this.factory = options.contextFactory ?? (() => new AudioContext());
     this.fetcher = options.fetch ?? (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
     this.now = options.now ?? (() => performance.now());

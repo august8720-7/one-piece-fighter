@@ -266,7 +266,7 @@ describe('sample-first playback and cache', () => {
     }
   });
 
-  it('does not request or play the Shanks candidate from the default menu', async () => {
+  it('loads adopted Shanks and keeps deferred Sanji speech out of the default menu', async () => {
     vi.stubEnv('DEV', true);
     vi.stubGlobal('window', { location: { search: '' } });
     const fake = audioDevice();
@@ -274,8 +274,9 @@ describe('sample-first playback and cache', () => {
     const engine = new AudioEngine({ contextFactory: () => fake.context, fetch: fetcher, storage: null });
     try {
       await engine.preloadMenu(); await engine.unlock();
-      expect(fetcher.mock.calls.some(([url]) => url === rosterVoiceCandidate.file)).toBe(false);
-      expect(engine.playPresentation({ phase: 'select', key: 'not-preview', characterId: 'shanks', player: 0 })).toBe(false);
+      expect(fetcher.mock.calls.filter(([url]) => url === rosterVoiceCandidate.file)).toHaveLength(1);
+      expect(fetcher.mock.calls.some(([url]) => String(url).includes('/voice/sanji/'))).toBe(false);
+      expect(engine.playPresentation({ phase: 'select', key: 'not-preview', characterId: 'sanji', player: 0 })).toBe(false);
     } finally {
       await engine.destroy(); vi.unstubAllGlobals(); vi.unstubAllEnvs();
     }
@@ -331,8 +332,10 @@ describe('sample-first playback and cache', () => {
     const heard = vi.fn();
     rig.engine.onVoice(heard);
     const report = await rig.engine.preloadMenu();
-    expect(report).toEqual({ fetched: 4, decoded: 0, failed: [] });
+    expect(report).toEqual({ fetched: 6, decoded: 0, failed: [] });
     const urls = rig.fetcher.mock.calls.map(([url]) => url);
+    expect(urls).toContain('assets/audio/voice/aokiji/select-qwen-japanese1013.wav');
+    expect(urls).toContain(rosterVoiceCandidate.file);
     expect(urls.filter(url => String(url).includes('/voice/labubu/'))).toEqual(['assets/audio/voice/labubu/select-0926.wav']);
     expect(urls.filter(url => String(url).includes('/voice/twinkle/'))).toEqual(['assets/audio/voice/twinkle/select-0926.mp3']);
     expect(urls.some(url => String(url).includes('/sources/'))).toBe(false);
@@ -349,8 +352,8 @@ describe('sample-first playback and cache', () => {
         }));
       }
     }
-    expect(rig.fetcher).toHaveBeenCalledTimes(4);
-    expect(rig.device.decodeAudioData).toHaveBeenCalledTimes(4);
+    expect(rig.fetcher).toHaveBeenCalledTimes(6);
+    expect(rig.device.decodeAudioData).toHaveBeenCalledTimes(6);
     await rig.engine.destroy();
   });
 

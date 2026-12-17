@@ -13,7 +13,7 @@ vi.mock('../../src/input/InputHub', () => ({ getInputHub: () => shared.input }))
 vi.mock('../../src/audio/Sfx', () => ({ sfx: () => shared.audio, sfxHudText: () => '' }));
 import { FightScene } from '../../src/render/scenes/FightScene';
 
-const effects = () => ({ clear: vi.fn(), tick: vi.fn(), draw: vi.fn() });
+const effects = () => ({ clear: vi.fn(), tick: vi.fn(), draw: vi.fn(), shiftCamera: vi.fn() });
 const rectangle = () => ({ setAlpha: vi.fn() });
 
 describe('candidate scene recovery before presentation', () => {
@@ -40,7 +40,7 @@ describe('candidate scene recovery before presentation', () => {
       expect(world.fighters.every(fighter => fighter.hp > 0 && fighter.state !== 'ko')).toBe(true);
     });
     const afterStep = vi.fn(() => expect(sim.state.roundOver).toBe(false));
-    const scene = Object.create(FightScene.prototype) as FightScene;
+    const scene = new FightScene();
     Object.assign(scene, {
       ready: true,
       sim, sample, sampleResetWorld: null, step: { advance: () => 1 },
@@ -55,9 +55,9 @@ describe('candidate scene recovery before presentation', () => {
       prevInstances: [4, 8], prevSegments: ['active', 'active'], prevMoveIds: ['st_a', 'sp_daifunka'],
       prevStates: ['hit_air', 'attack'], prevAirborne: [true, false], winVoiceRound: 1,
       popups: [popup], tickPopups: vi.fn(), syncAudioPause: vi.fn(), refreshControlHint: vi.fn(),
-      skillBar: { draw: vi.fn() }, subtitles: { setY: vi.fn() },
+      skillBar: { draw: vi.fn() }, gear5Hud: { draw: vi.fn() }, subtitles: { setY: vi.fn() },
       data_: { p1: 'luffy', p2: 'akainu' }, presentations: [null, null], registry: { get: () => undefined },
-      muteText: { style: { color: '#e8c36a' }, setText: vi.fn(), setColor: vi.fn() }, trainingText: { setY: vi.fn(), setText: vi.fn() },
+      muteText: { style: { color: '#e8c36a' }, setText: vi.fn(), setColor: vi.fn() }, trainingText: { setY: vi.fn(), setText: vi.fn(), setVisible: vi.fn() },
     });
     let ticks = 0;
     while (ticks < 80 && !shared.audio.clearFightSounds.mock.calls.length) { scene.update(0, 16.67); ticks++; }

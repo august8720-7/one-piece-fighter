@@ -46,7 +46,7 @@ function launches(move: MoveData): boolean {
 export function sampleMoveIssues(move: MoveData, runtime: AnimeRuntimeManifest, opponent?: AnimeRuntimeManifest, hasFxFrame?: FxFrameAvailable): string[] {
   const issues: string[] = [];
   if (!runtime.anims[move.id]) return [`缺少出招动作 ${move.id}`];
-  issues.push(...rosterMoveFxIssues(runtime.characterId, move, hasFxFrame));
+  issues.push(...rosterMoveFxIssues(runtime.characterId, move, hasFxFrame, runtime));
   const own = (names: readonly string[]) => { const missing = names.filter(name => !runtime.anims[name]); if (missing.length) issues.push(`自身缺少 ${missing.join('/')}`); };
   const target = (names: readonly string[]) => { const missing = names.filter(name => !opponent?.anims[name]); if (missing.length) issues.push(`对手缺少 ${missing.join('/')}`); };
   if (move.input.stance === 'air') own([...JUMP_STATES, ...AIR_REACTIONS]);

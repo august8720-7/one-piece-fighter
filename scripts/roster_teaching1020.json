@@ -1,0 +1,1217 @@
+{
+  "schemaVersion": 1,
+  "kind": "remaining17-real-move-teaching-contracts",
+  "dateLocal": "2026-10-20",
+  "status": "local-logic-verified-artwork-and-browser-pending",
+  "scope": "Data/UI teaching contract only; does not grant artwork/full-match/release acceptance. New practice distances are training setups to verify, never combat/canon stats.",
+  "characters": [
+    {
+      "id": "kizaru",
+      "name": "黄猿",
+      "sources": [
+        "src/characters/kizaru/def.ts",
+        "src/characters/kizaru/moves.ts",
+        "src/characters/kizaru/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_finger_beam",
+        "name": "指尖光束"
+      },
+      "playstyle": {
+        "win": "以直线光束牵制，再用闪光踢接近",
+        "weakness": "光束出手有准备，贴身或射空时容易被抢",
+        "choices": [
+          {
+            "moveId": "sp_finger_beam",
+            "use": "直线牵制"
+          },
+          {
+            "moveId": "sp_flash_kick",
+            "use": "踢进距离"
+          },
+          {
+            "moveId": "sp_rising_kick",
+            "use": "扬踢截跳"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "kizaru.beam_lane",
+          "character": "kizaru",
+          "title": "直线牵制",
+          "moveId": "sp_finger_beam",
+          "goal": "使用指尖光束真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 180,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "kizaru.flash_entry",
+          "character": "kizaru",
+          "title": "踢进距离",
+          "moveId": "sp_flash_kick",
+          "goal": "从起始线直接使用闪光踢，由招式自身带你接近并打中；先走近不算。",
+          "failure": "从起始线直接出招，不要先走近，也不要用第二招补接近。",
+          "opponent": "luffy",
+          "distance": 90,
+          "script": "stand",
+          "contact": "body",
+          "result": "entry",
+          "entryDistance": 5
+        },
+        {
+          "id": "kizaru.rising_intercept",
+          "character": "kizaru",
+          "title": "扬踢截跳",
+          "moveId": "sp_rising_kick",
+          "goal": "木桩将向前小跳；等其离地，用扬光踢打中空中的他；地面打飞不算。",
+          "failure": "等对方离地再截；太早只会打飞地面木桩，太晚会落空。",
+          "opponent": "luffy",
+          "distance": 75,
+          "script": "hop",
+          "contact": "body",
+          "result": "air"
+        }
+      ]
+    },
+    {
+      "id": "fujitora",
+      "name": "藤虎",
+      "sources": [
+        "src/characters/fujitora/def.ts",
+        "src/characters/fujitora/moves.ts",
+        "src/characters/fujitora/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_gravity_edge",
+        "name": "杖刀·断空"
+      },
+      "playstyle": {
+        "win": "杖刀守住近处，定点陨石限制地面，再迎弹返照",
+        "weakness": "陨石落点固定，空放后对手可以绕开",
+        "choices": [
+          {
+            "moveId": "sp_gravity_edge",
+            "use": "杖刀试距"
+          },
+          {
+            "moveId": "sp_fixed_meteor",
+            "use": "预判定点落区"
+          },
+          {
+            "moveId": "sp_gravity_reflect",
+            "use": "迎弹返照"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "fujitora.blade_spacing",
+          "character": "fujitora",
+          "title": "杖刀试距",
+          "moveId": "sp_gravity_edge",
+          "goal": "使用杖刀·断空真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 70,
+          "script": "stand",
+          "contact": "body"
+        },
+        {
+          "id": "fujitora.meteor_point",
+          "character": "fujitora",
+          "title": "预判定点落区",
+          "moveId": "sp_fixed_meteor",
+          "goal": "使用定点陨石真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 105,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "fujitora.gravity_reflect",
+          "character": "fujitora",
+          "title": "迎弹返照",
+          "moveId": "sp_gravity_reflect",
+          "goal": "木桩将发一枚犬弹；看它接近时使用重力·返照真正弹返；只摆动作不算。",
+          "failure": "看弹靠近再出迎弹技；太早结束或太晚挨打都不算。",
+          "opponent": "akainu",
+          "distance": 240,
+          "script": "dog",
+          "contact": "body",
+          "result": "reflect"
+        }
+      ]
+    },
+    {
+      "id": "ryokugyu",
+      "name": "绿牛",
+      "sources": [
+        "src/characters/ryokugyu/def.ts",
+        "src/characters/ryokugyu/moves.ts",
+        "src/characters/ryokugyu/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_vine_thrust",
+        "name": "藤蔓·直刺"
+      },
+      "playstyle": {
+        "win": "藤蔓试距、根柱占地，贴近防守者时再擒拿",
+        "weakness": "擒拿必须够近，根柱不追着对手移动",
+        "choices": [
+          {
+            "moveId": "sp_vine_thrust",
+            "use": "藤蔓试距"
+          },
+          {
+            "moveId": "sp_root_pillar",
+            "use": "根柱占位"
+          },
+          {
+            "moveId": "sp_branch_bind",
+            "use": "近身破防擒拿"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "ryokugyu.vine_range",
+          "character": "ryokugyu",
+          "title": "藤蔓试距",
+          "moveId": "sp_vine_thrust",
+          "goal": "使用藤蔓·直刺真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 70,
+          "script": "stand",
+          "contact": "body"
+        },
+        {
+          "id": "ryokugyu.root_point",
+          "character": "ryokugyu",
+          "title": "根柱占位",
+          "moveId": "sp_root_pillar",
+          "goal": "使用根柱·突生真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 90,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "ryokugyu.branch_guard",
+          "character": "ryokugyu",
+          "title": "近身破防擒拿",
+          "moveId": "sp_branch_bind",
+          "goal": "走近蹲防木桩，用枝蔓·擒拿真实抓住，等待完整释放。",
+          "failure": "先走近到擒拿范围，抓住后等待释放；抓空不算。",
+          "opponent": "luffy",
+          "distance": 90,
+          "script": "guard",
+          "contact": "body",
+          "result": "grab"
+        }
+      ]
+    },
+    {
+      "id": "garp",
+      "name": "卡普",
+      "sources": [
+        "src/characters/garp/def.ts",
+        "src/characters/garp/moves.ts",
+        "src/characters/garp/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_iron_rush",
+        "name": "铁拳·突进"
+      },
+      "playstyle": {
+        "win": "铁拳推进贴身，再连打或抓住防守者",
+        "weakness": "手短且重招收招较长，远处空挥会挨打",
+        "choices": [
+          {
+            "moveId": "sp_iron_rush",
+            "use": "铁拳推进"
+          },
+          {
+            "moveId": "sp_iron_barrage",
+            "use": "同招连打"
+          },
+          {
+            "moveId": "sp_iron_grapple",
+            "use": "贴身摔投"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "garp.rush_entry",
+          "character": "garp",
+          "title": "铁拳推进",
+          "moveId": "sp_iron_rush",
+          "goal": "从起始线直接使用铁拳·突进，由招式自身带你接近并打中；先走近不算。",
+          "failure": "从起始线直接出招，不要先走近，也不要用第二招补接近。",
+          "opponent": "luffy",
+          "distance": 95,
+          "script": "stand",
+          "contact": "body",
+          "result": "entry",
+          "entryDistance": 5
+        },
+        {
+          "id": "garp.barrage_contacts",
+          "character": "garp",
+          "title": "同招连打",
+          "moveId": "sp_iron_barrage",
+          "goal": "贴近使用一次铁拳·连打，让同一次招式至少两段真实打中；重复出两次不算。",
+          "failure": "再贴近一点，让同一次招式至少两段持续够到对手。",
+          "opponent": "luffy",
+          "distance": 45,
+          "script": "stand",
+          "contact": "body",
+          "result": "flurry"
+        },
+        {
+          "id": "garp.grapple_guard",
+          "character": "garp",
+          "title": "贴身摔投",
+          "moveId": "sp_iron_grapple",
+          "goal": "走近蹲防木桩，用擒拿·摔投真实抓住，等待完整释放。",
+          "failure": "先走近到擒拿范围，抓住后等待释放；抓空不算。",
+          "opponent": "luffy",
+          "distance": 90,
+          "script": "guard",
+          "contact": "body",
+          "result": "grab"
+        }
+      ]
+    },
+    {
+      "id": "zoro",
+      "name": "索隆",
+      "sources": [
+        "src/characters/zoro/def.ts",
+        "src/characters/zoro/moves.ts",
+        "src/characters/zoro/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_pound_slash",
+        "name": "三十六烦恼凤"
+      },
+      "playstyle": {
+        "win": "斩波试探通路，鬼斩接近，龙卷风截住跳入",
+        "weakness": "突进被防或打空后有收招，不会自动追敌",
+        "choices": [
+          {
+            "moveId": "sp_pound_slash",
+            "use": "斩波试探"
+          },
+          {
+            "moveId": "sp_oni_giri",
+            "use": "鬼斩进身"
+          },
+          {
+            "moveId": "sp_dragon_twister",
+            "use": "龙卷截跳"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "zoro.slash_lane",
+          "character": "zoro",
+          "title": "斩波试探",
+          "moveId": "sp_pound_slash",
+          "goal": "使用三十六烦恼凤真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 180,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "zoro.oni_entry",
+          "character": "zoro",
+          "title": "鬼斩进身",
+          "moveId": "sp_oni_giri",
+          "goal": "从起始线直接使用鬼斩，由招式自身带你接近并打中；先走近不算。",
+          "failure": "从起始线直接出招，不要先走近，也不要用第二招补接近。",
+          "opponent": "luffy",
+          "distance": 95,
+          "script": "stand",
+          "contact": "body",
+          "result": "entry",
+          "entryDistance": 5
+        },
+        {
+          "id": "zoro.twister_air",
+          "character": "zoro",
+          "title": "龙卷截跳",
+          "moveId": "sp_dragon_twister",
+          "goal": "木桩将向前小跳；等其离地，用龙卷风打中空中的他；地面打飞不算。",
+          "failure": "等对方离地再截；太早只会打飞地面木桩，太晚会落空。",
+          "opponent": "luffy",
+          "distance": 75,
+          "script": "hop",
+          "contact": "body",
+          "result": "air"
+        }
+      ]
+    },
+    {
+      "id": "sanji",
+      "name": "山治",
+      "sources": [
+        "src/characters/sanji/def.ts",
+        "src/characters/sanji/moves.ts",
+        "src/characters/sanji/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_neck_kick",
+        "name": "首肉踢"
+      },
+      "playstyle": {
+        "win": "贴近用踢技连击，留意对手跳入时再升空踢",
+        "weakness": "没有远程弹，踢技够不到时要先走近",
+        "choices": [
+          {
+            "moveId": "sp_neck_kick",
+            "use": "首肉踢接触"
+          },
+          {
+            "moveId": "sp_mutton_flurry",
+            "use": "同次连踢"
+          },
+          {
+            "moveId": "sp_rising_kick",
+            "use": "升踢截跳"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "sanji.neck_contact",
+          "character": "sanji",
+          "title": "首肉踢接触",
+          "moveId": "sp_neck_kick",
+          "goal": "使用首肉踢真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 55,
+          "script": "stand",
+          "contact": "body"
+        },
+        {
+          "id": "sanji.mutton_contacts",
+          "character": "sanji",
+          "title": "同次连踢",
+          "moveId": "sp_mutton_flurry",
+          "goal": "贴近使用一次羊肉连踢，让同一次招式至少两段真实打中；重复出两次不算。",
+          "failure": "再贴近一点，让同一次招式至少两段持续够到对手。",
+          "opponent": "luffy",
+          "distance": 45,
+          "script": "stand",
+          "contact": "body",
+          "result": "flurry"
+        },
+        {
+          "id": "sanji.rising_air",
+          "character": "sanji",
+          "title": "升踢截跳",
+          "moveId": "sp_rising_kick",
+          "goal": "木桩将向前小跳；等其离地，用升空踢打中空中的他；地面打飞不算。",
+          "failure": "等对方离地再截；太早只会打飞地面木桩，太晚会落空。",
+          "opponent": "luffy",
+          "distance": 75,
+          "script": "hop",
+          "contact": "body",
+          "result": "air"
+        }
+      ]
+    },
+    {
+      "id": "whitebeard",
+      "name": "白胡子",
+      "sources": [
+        "src/characters/whitebeard/def.ts",
+        "src/characters/whitebeard/moves.ts",
+        "src/characters/whitebeard/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_quake_wave",
+        "name": "震波"
+      },
+      "playstyle": {
+        "win": "震波探路，用长薙刀保持距离，震空拳拦跳入",
+        "weakness": "体型大且长招出手有准备，近处被抢后难脱身",
+        "choices": [
+          {
+            "moveId": "sp_quake_wave",
+            "use": "震波牵制"
+          },
+          {
+            "moveId": "sp_naginata_cleave",
+            "use": "薙刀刀距"
+          },
+          {
+            "moveId": "sp_sky_quake",
+            "use": "震拳截跳"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "whitebeard.quake_lane",
+          "character": "whitebeard",
+          "title": "震波牵制",
+          "moveId": "sp_quake_wave",
+          "goal": "使用震波真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 180,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "whitebeard.naginata_range",
+          "character": "whitebeard",
+          "title": "薙刀刀距",
+          "moveId": "sp_naginata_cleave",
+          "goal": "使用薙刀重劈真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 100,
+          "script": "stand",
+          "contact": "body"
+        },
+        {
+          "id": "whitebeard.sky_air",
+          "character": "whitebeard",
+          "title": "震拳截跳",
+          "moveId": "sp_sky_quake",
+          "goal": "木桩将向前小跳；等其离地，用震空拳打中空中的他；地面打飞不算。",
+          "failure": "等对方离地再截；太早只会打飞地面木桩，太晚会落空。",
+          "opponent": "luffy",
+          "distance": 75,
+          "script": "hop",
+          "contact": "body",
+          "result": "air"
+        }
+      ]
+    },
+    {
+      "id": "bigmom",
+      "name": "大妈",
+      "sources": [
+        "src/characters/bigmom/def.ts",
+        "src/characters/bigmom/moves.ts",
+        "src/characters/bigmom/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_heavenly_fire",
+        "name": "天上之火"
+      },
+      "playstyle": {
+        "win": "用火与雷限制路线，靠近时再用皇帝剑",
+        "weakness": "远程招式有出手时间，落点和方向都需自己判断",
+        "choices": [
+          {
+            "moveId": "sp_heavenly_fire",
+            "use": "火球通路"
+          },
+          {
+            "moveId": "sp_emperor_sword",
+            "use": "皇帝剑近击"
+          },
+          {
+            "moveId": "sp_thunder",
+            "use": "雷霆落区"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "bigmom.fire_lane",
+          "character": "bigmom",
+          "title": "火球通路",
+          "moveId": "sp_heavenly_fire",
+          "goal": "使用天上之火真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 180,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "bigmom.sword_contact",
+          "character": "bigmom",
+          "title": "皇帝剑近击",
+          "moveId": "sp_emperor_sword",
+          "goal": "使用皇帝剑真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 85,
+          "script": "stand",
+          "contact": "body"
+        },
+        {
+          "id": "bigmom.thunder_point",
+          "character": "bigmom",
+          "title": "雷霆落区",
+          "moveId": "sp_thunder",
+          "goal": "使用雷霆真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 100,
+          "script": "stand",
+          "contact": "projectile"
+        }
+      ]
+    },
+    {
+      "id": "kaido",
+      "name": "凯多",
+      "sources": [
+        "src/characters/kaido/def.ts",
+        "src/characters/kaido/moves.ts",
+        "src/characters/kaido/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_club_charge",
+        "name": "狼牙突击"
+      },
+      "playstyle": {
+        "win": "重棒突进迫近，斩波牵制，升龙棒拦跳入",
+        "weakness": "重棒收招较长；龙形只在技能演出，不是持续飞行",
+        "choices": [
+          {
+            "moveId": "sp_club_charge",
+            "use": "狼牙棒进身"
+          },
+          {
+            "moveId": "sp_vajra_arrow",
+            "use": "金刚镝通路"
+          },
+          {
+            "moveId": "sp_rising_club",
+            "use": "升棒截跳"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "kaido.club_entry",
+          "character": "kaido",
+          "title": "狼牙棒进身",
+          "moveId": "sp_club_charge",
+          "goal": "从起始线直接使用狼牙突击，由招式自身带你接近并打中；先走近不算。",
+          "failure": "从起始线直接出招，不要先走近，也不要用第二招补接近。",
+          "opponent": "luffy",
+          "distance": 110,
+          "script": "stand",
+          "contact": "body",
+          "result": "entry",
+          "entryDistance": 5
+        },
+        {
+          "id": "kaido.arrow_lane",
+          "character": "kaido",
+          "title": "金刚镝通路",
+          "moveId": "sp_vajra_arrow",
+          "goal": "使用金刚镝真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 180,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "kaido.rising_air",
+          "character": "kaido",
+          "title": "升棒截跳",
+          "moveId": "sp_rising_club",
+          "goal": "木桩将向前小跳；等其离地，用升龙棒打中空中的他；地面打飞不算。",
+          "failure": "等对方离地再截；太早只会打飞地面木桩，太晚会落空。",
+          "opponent": "luffy",
+          "distance": 75,
+          "script": "hop",
+          "contact": "body",
+          "result": "air"
+        }
+      ]
+    },
+    {
+      "id": "sengoku",
+      "name": "战国",
+      "sources": [
+        "src/characters/sengoku/def.ts",
+        "src/characters/sengoku/moves.ts",
+        "src/characters/sengoku/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_palm_wave",
+        "name": "掌风·冲击"
+      },
+      "playstyle": {
+        "win": "掌风守通路，重掌压近，再用托天掌截跳",
+        "weakness": "掌招需要启动，大佛只在技能内表现，不持续变身",
+        "choices": [
+          {
+            "moveId": "sp_palm_wave",
+            "use": "掌风牵制"
+          },
+          {
+            "moveId": "sp_palm_press",
+            "use": "重掌压近"
+          },
+          {
+            "moveId": "sp_ascending_palm",
+            "use": "托掌截跳"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "sengoku.palm_lane",
+          "character": "sengoku",
+          "title": "掌风牵制",
+          "moveId": "sp_palm_wave",
+          "goal": "使用掌风·冲击真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 180,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "sengoku.press_entry",
+          "character": "sengoku",
+          "title": "重掌压近",
+          "moveId": "sp_palm_press",
+          "goal": "从起始线直接使用重掌·压进，由招式自身带你接近并打中；先走近不算。",
+          "failure": "从起始线直接出招，不要先走近，也不要用第二招补接近。",
+          "opponent": "luffy",
+          "distance": 90,
+          "script": "stand",
+          "contact": "body",
+          "result": "entry",
+          "entryDistance": 5
+        },
+        {
+          "id": "sengoku.ascending_air",
+          "character": "sengoku",
+          "title": "托掌截跳",
+          "moveId": "sp_ascending_palm",
+          "goal": "木桩将向前小跳；等其离地，用托天掌打中空中的他；地面打飞不算。",
+          "failure": "等对方离地再截；太早只会打飞地面木桩，太晚会落空。",
+          "opponent": "luffy",
+          "distance": 75,
+          "script": "hop",
+          "contact": "body",
+          "result": "air"
+        }
+      ]
+    },
+    {
+      "id": "blackbeard",
+      "name": "黑胡子",
+      "sources": [
+        "src/characters/blackbeard/def.ts",
+        "src/characters/blackbeard/moves.ts",
+        "src/characters/blackbeard/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_dark_wave",
+        "name": "暗潮推进"
+      },
+      "playstyle": {
+        "win": "暗潮试探通路，震拳近击，抓住贴近防守者",
+        "weakness": "暗潮不会远程吸人，擒拿要靠近，重招打空后危险",
+        "choices": [
+          {
+            "moveId": "sp_dark_wave",
+            "use": "暗潮通路"
+          },
+          {
+            "moveId": "sp_quake_fist",
+            "use": "震拳近击"
+          },
+          {
+            "moveId": "sp_dark_grasp",
+            "use": "近身暗影擒摔"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "blackbeard.dark_lane",
+          "character": "blackbeard",
+          "title": "暗潮通路",
+          "moveId": "sp_dark_wave",
+          "goal": "使用暗潮推进真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 180,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "blackbeard.quake_contact",
+          "character": "blackbeard",
+          "title": "震拳近击",
+          "moveId": "sp_quake_fist",
+          "goal": "使用震拳真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 70,
+          "script": "stand",
+          "contact": "body"
+        },
+        {
+          "id": "blackbeard.grasp_guard",
+          "character": "blackbeard",
+          "title": "近身暗影擒摔",
+          "moveId": "sp_dark_grasp",
+          "goal": "走近蹲防木桩，用暗影擒摔真实抓住，等待完整释放。",
+          "failure": "先走近到擒拿范围，抓住后等待释放；抓空不算。",
+          "opponent": "luffy",
+          "distance": 90,
+          "script": "guard",
+          "contact": "body",
+          "result": "grab"
+        }
+      ]
+    },
+    {
+      "id": "roger",
+      "name": "罗杰",
+      "sources": [
+        "src/characters/roger/def.ts",
+        "src/characters/roger/moves.ts",
+        "src/characters/roger/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_captain_thrust",
+        "name": "船长突刺"
+      },
+      "playstyle": {
+        "win": "用船长突刺进刀距，落斩抓地面，上迎斩截跳入",
+        "weakness": "普通刀技没有追踪；抢错时机或空挥会暴露收招",
+        "choices": [
+          {
+            "moveId": "sp_captain_thrust",
+            "use": "突刺进刀距"
+          },
+          {
+            "moveId": "sp_overhead_cut",
+            "use": "落斩接触"
+          },
+          {
+            "moveId": "sp_rising_blade",
+            "use": "上迎截跳"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "roger.thrust_entry",
+          "character": "roger",
+          "title": "突刺进刀距",
+          "moveId": "sp_captain_thrust",
+          "goal": "从起始线直接使用船长突刺，由招式自身带你接近并打中；先走近不算。",
+          "failure": "从起始线直接出招，不要先走近，也不要用第二招补接近。",
+          "opponent": "luffy",
+          "distance": 115,
+          "script": "stand",
+          "contact": "body",
+          "result": "entry",
+          "entryDistance": 5
+        },
+        {
+          "id": "roger.overhead_contact",
+          "character": "roger",
+          "title": "落斩接触",
+          "moveId": "sp_overhead_cut",
+          "goal": "使用霸气落斩真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 80,
+          "script": "stand",
+          "contact": "body"
+        },
+        {
+          "id": "roger.rising_air",
+          "character": "roger",
+          "title": "上迎截跳",
+          "moveId": "sp_rising_blade",
+          "goal": "木桩将向前小跳；等其离地，用上迎斩打中空中的他；地面打飞不算。",
+          "failure": "等对方离地再截；太早只会打飞地面木桩，太晚会落空。",
+          "opponent": "luffy",
+          "distance": 75,
+          "script": "hop",
+          "contact": "body",
+          "result": "air"
+        }
+      ]
+    },
+    {
+      "id": "rocks",
+      "name": "洛克斯",
+      "sources": [
+        "src/characters/rocks/def.ts",
+        "src/characters/rocks/moves.ts",
+        "src/characters/rocks/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_ravaging_edges",
+        "name": "裂锋双斩"
+      },
+      "playstyle": {
+        "win": "以裂锋双斩压近，重斩制地，再用迎空裂斩拦跳",
+        "weakness": "本游戏演绎剑招仍受距离和收招约束，不是全屏压制",
+        "choices": [
+          {
+            "moveId": "sp_ravaging_edges",
+            "use": "同次双斩"
+          },
+          {
+            "moveId": "sp_crushing_edge",
+            "use": "压顶重斩"
+          },
+          {
+            "moveId": "sp_sky_rend",
+            "use": "裂斩截跳"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "rocks.edges_contacts",
+          "character": "rocks",
+          "title": "同次双斩",
+          "moveId": "sp_ravaging_edges",
+          "goal": "贴近使用一次裂锋双斩，让同一次招式至少两段真实打中；重复出两次不算。",
+          "failure": "再贴近一点，让同一次招式至少两段持续够到对手。",
+          "opponent": "luffy",
+          "distance": 55,
+          "script": "stand",
+          "contact": "body",
+          "result": "flurry"
+        },
+        {
+          "id": "rocks.crush_contact",
+          "character": "rocks",
+          "title": "压顶重斩",
+          "moveId": "sp_crushing_edge",
+          "goal": "使用压顶重斩真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 80,
+          "script": "stand",
+          "contact": "body"
+        },
+        {
+          "id": "rocks.sky_air",
+          "character": "rocks",
+          "title": "裂斩截跳",
+          "moveId": "sp_sky_rend",
+          "goal": "木桩将向前小跳；等其离地，用迎空裂斩打中空中的他；地面打飞不算。",
+          "failure": "等对方离地再截；太早只会打飞地面木桩，太晚会落空。",
+          "opponent": "luffy",
+          "distance": 75,
+          "script": "hop",
+          "contact": "body",
+          "result": "air"
+        }
+      ]
+    },
+    {
+      "id": "shiki",
+      "name": "金狮子",
+      "sources": [
+        "src/characters/shiki/def.ts",
+        "src/characters/shiki/moves.ts",
+        "src/characters/shiki/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_sword_wave",
+        "name": "剑腿斩波"
+      },
+      "playstyle": {
+        "win": "剑腿斩波守线，定点落石预判，再用剑腿剪斩截跳",
+        "weakness": "剑腿是义肢形态；没有持续飞行，落石不追踪",
+        "choices": [
+          {
+            "moveId": "sp_sword_wave",
+            "use": "剑腿斩波"
+          },
+          {
+            "moveId": "sp_falling_rock",
+            "use": "定点落石"
+          },
+          {
+            "moveId": "sp_sky_scissor",
+            "use": "剑腿截跳"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "shiki.wave_lane",
+          "character": "shiki",
+          "title": "剑腿斩波",
+          "moveId": "sp_sword_wave",
+          "goal": "使用剑腿斩波真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 180,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "shiki.rock_point",
+          "character": "shiki",
+          "title": "定点落石",
+          "moveId": "sp_falling_rock",
+          "goal": "使用定点落石真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 114,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "shiki.scissor_air",
+          "character": "shiki",
+          "title": "剑腿截跳",
+          "moveId": "sp_sky_scissor",
+          "goal": "木桩将向前小跳；等其离地，用剑腿迎空剪斩打中空中的他；地面打飞不算。",
+          "failure": "等对方离地再截；太早只会打飞地面木桩，太晚会落空。",
+          "opponent": "luffy",
+          "distance": 75,
+          "script": "hop",
+          "contact": "body",
+          "result": "air"
+        }
+      ]
+    },
+    {
+      "id": "rayleigh",
+      "name": "雷利",
+      "sources": [
+        "src/characters/rayleigh/def.ts",
+        "src/characters/rayleigh/moves.ts",
+        "src/characters/rayleigh/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_precise_thrust",
+        "name": "精准直刺"
+      },
+      "playstyle": {
+        "win": "刀尖试距，双段截斩保持接触，剑面主动迎弹",
+        "weakness": "弹返需要自己按时出招，不会自动反击或永久无敌",
+        "choices": [
+          {
+            "moveId": "sp_precise_thrust",
+            "use": "刀尖试距"
+          },
+          {
+            "moveId": "sp_double_edge",
+            "use": "同次双段斩"
+          },
+          {
+            "moveId": "sp_blade_parry",
+            "use": "主动剑面弹返"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "rayleigh.thrust_contact",
+          "character": "rayleigh",
+          "title": "刀尖试距",
+          "moveId": "sp_precise_thrust",
+          "goal": "使用精准直刺真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 85,
+          "script": "stand",
+          "contact": "body"
+        },
+        {
+          "id": "rayleigh.edges_contacts",
+          "character": "rayleigh",
+          "title": "同次双段斩",
+          "moveId": "sp_double_edge",
+          "goal": "贴近使用一次双段截斩，让同一次招式至少两段真实打中；重复出两次不算。",
+          "failure": "再贴近一点，让同一次招式至少两段持续够到对手。",
+          "opponent": "luffy",
+          "distance": 55,
+          "script": "stand",
+          "contact": "body",
+          "result": "flurry"
+        },
+        {
+          "id": "rayleigh.parry_projectile",
+          "character": "rayleigh",
+          "title": "主动剑面弹返",
+          "moveId": "sp_blade_parry",
+          "goal": "木桩将发一枚犬弹；看它接近时使用剑面弹返真正弹返；只摆动作不算。",
+          "failure": "看弹靠近再出迎弹技；太早结束或太晚挨打都不算。",
+          "opponent": "akainu",
+          "distance": 240,
+          "script": "dog",
+          "contact": "body",
+          "result": "reflect"
+        }
+      ]
+    },
+    {
+      "id": "gaban",
+      "name": "贾巴",
+      "sources": [
+        "src/characters/gaban/def.ts",
+        "src/characters/gaban/moves.ts",
+        "src/characters/gaban/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_axe_advance",
+        "name": "双斧进击"
+      },
+      "playstyle": {
+        "win": "双斧推进接近，连打压制，斧柄抓住防守者",
+        "weakness": "双斧仍是近身招，够不到或连打断接触都要重新找距离",
+        "choices": [
+          {
+            "moveId": "sp_axe_advance",
+            "use": "双斧进击"
+          },
+          {
+            "moveId": "sp_axe_barrage",
+            "use": "同次连斧"
+          },
+          {
+            "moveId": "sp_axe_hook",
+            "use": "斧柄近身钩摔"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "gaban.axes_entry",
+          "character": "gaban",
+          "title": "双斧进击",
+          "moveId": "sp_axe_advance",
+          "goal": "从起始线直接使用双斧进击，由招式自身带你接近并打中；先走近不算。",
+          "failure": "从起始线直接出招，不要先走近，也不要用第二招补接近。",
+          "opponent": "luffy",
+          "distance": 85,
+          "script": "stand",
+          "contact": "body",
+          "result": "entry",
+          "entryDistance": 5
+        },
+        {
+          "id": "gaban.barrage_contacts",
+          "character": "gaban",
+          "title": "同次连斧",
+          "moveId": "sp_axe_barrage",
+          "goal": "贴近使用一次双斧连打，让同一次招式至少两段真实打中；重复出两次不算。",
+          "failure": "再贴近一点，让同一次招式至少两段持续够到对手。",
+          "opponent": "luffy",
+          "distance": 45,
+          "script": "stand",
+          "contact": "body",
+          "result": "flurry"
+        },
+        {
+          "id": "gaban.hook_guard",
+          "character": "gaban",
+          "title": "斧柄近身钩摔",
+          "moveId": "sp_axe_hook",
+          "goal": "走近蹲防木桩，用斧柄钩摔真实抓住，等待完整释放。",
+          "failure": "先走近到擒拿范围，抓住后等待释放；抓空不算。",
+          "opponent": "luffy",
+          "distance": 90,
+          "script": "guard",
+          "contact": "body",
+          "result": "grab"
+        }
+      ]
+    },
+    {
+      "id": "beckman",
+      "name": "贝克曼",
+      "sources": [
+        "src/characters/beckman/def.ts",
+        "src/characters/beckman/moves.ts",
+        "src/characters/beckman/ai.ts"
+      ],
+      "tutorialSpecial": {
+        "moveId": "sp_level_shot",
+        "name": "平射"
+      },
+      "playstyle": {
+        "win": "平射守直线，枪托近击，斜向射击迎接跳入",
+        "weakness": "子弹按出手方向直线飞行，不自动瞄准或追踪",
+        "choices": [
+          {
+            "moveId": "sp_level_shot",
+            "use": "平射牵制"
+          },
+          {
+            "moveId": "sp_stock_push",
+            "use": "近身枪托"
+          },
+          {
+            "moveId": "sp_upward_shot",
+            "use": "斜射迎跳"
+          }
+        ]
+      },
+      "practices": [
+        {
+          "id": "beckman.shot_lane",
+          "character": "beckman",
+          "title": "平射牵制",
+          "moveId": "sp_level_shot",
+          "goal": "使用平射真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 180,
+          "script": "stand",
+          "contact": "projectile"
+        },
+        {
+          "id": "beckman.stock_contact",
+          "character": "beckman",
+          "title": "近身枪托",
+          "moveId": "sp_stock_push",
+          "goal": "使用枪托推击真实打中地面木桩一次；空挥或防住不算。",
+          "failure": "没有真实命中：检查距离、方向和招式是否够到对方。",
+          "opponent": "luffy",
+          "distance": 60,
+          "script": "stand",
+          "contact": "body"
+        },
+        {
+          "id": "beckman.upshot_air",
+          "character": "beckman",
+          "title": "斜射迎跳",
+          "moveId": "sp_upward_shot",
+          "goal": "木桩将向前小跳；等其离地，用斜向迎击打中空中的他；地面打飞不算。",
+          "failure": "等对方离地再截；太早只会打飞地面木桩，太晚会落空。",
+          "opponent": "luffy",
+          "distance": 95,
+          "script": "hop",
+          "contact": "projectile",
+          "result": "air"
+        }
+      ]
+    }
+  ]
+}

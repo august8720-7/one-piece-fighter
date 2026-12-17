@@ -1,5 +1,30 @@
 # One Piece Fighter
 
+## 七人版源码 · 港口连战
+
+[在线试玩六人版](https://august8720-7.github.io/one-piece-fighter/) ｜ [港口连战玩法](docs/港口连战1213.md) ｜ [角色练习](docs/三人实战打磨1212.md) ｜ [功能手册](docs/项目功能手册.md)
+
+七人版加入山治。首页按两次 Enter 即可开战，连续挑战其余六位对手。落败后可以单独复练这一场，练习结果不计入连胜。按 K 进入更多模式，在角色练习中选路飞、山治或赤犬，按 F3 练连招。
+
+仓库包含游戏源码、配置、测试和原创港口菜单背景。正式人物图集、原图、音频、完整运行包和旧版本归档保留在本地。只克隆仓库可以检查代码、构建前端并运行下列逻辑测试。完整对局、素材校验、交付构建及根目录的启动器需要相应的本地资源包。
+
+```sh
+npm ci
+npm run typecheck
+npm test -- tests/render/portRun.test.ts tests/render/portInsight.test.ts tests/render/portFlow.test.ts tests/render/comboPractice.test.ts tests/render/motionPresentation.test.ts
+npm run build
+```
+
+以下按版本保留历史说明。
+
+## 本地七人版 · 2026-12-12
+
+在这台电脑上双击 [开始游戏.cmd](开始游戏.cmd)，或在服务运行时[打开游戏](http://127.0.0.1:4347/)。换一台 Windows x64 电脑时，完整解压本机 `.local-releases/playtest-1212/OnePieceFighter-Windows-x64-1212.zip` 后运行其中的同名启动器。保留启动窗口，关闭窗口可停止服务。
+
+第一次玩可选“角色练习”。按 A、D 选人，J 确认，K 返回。选路飞、山治、赤犬时，按 F3 直接练连招。在一键模式下，看到第一击打中就按第二键。路飞 U 接 Q，山治 K 接 E，赤犬 J 接 U。对战中也能点击九个技能，Esc 暂停，F11 打开出招表。
+
+[公网六人版](https://august8720-7.github.io/one-piece-fighter/)仍为旧版。当前七人试玩包仅保存在本机，保留旧版与声音延期安排。完整说明见[项目功能手册](docs/项目功能手册.md)与[本轮改动](docs/三人实战打磨1212.md)。以下为历史记录。
+
 网页版海贼王1v1格斗游戏（玩法参考拳皇）。1019公开六人阶段版包含路飞、赤犬、LABUBU、星星人、青雉、香克斯及真正可操控的路飞限时五档，支持人机、本地双人和训练。六人制作流程已闭环；其余17位正在接续，23人PC完整目标尚未完成。
 
 - 功能清单、行为规格与重建缺口：[项目功能手册](docs/项目功能手册.md)

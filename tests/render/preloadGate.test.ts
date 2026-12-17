@@ -166,7 +166,7 @@ describe('preload prevents invalid battles', () => {
     expect(current.navigation.start).toHaveBeenCalledWith('Title', expect.objectContaining({ art: 'anime' }));
     expect(mocks.loadAnime).not.toHaveBeenCalled();
     expect(mocks.preloadAudio).not.toHaveBeenCalled();
-    expect(mocks.loadInterfaces).toHaveBeenCalledWith(current.scene, ['labubu', 'twinkle'], expect.anything());
+    expect(mocks.loadInterfaces).toHaveBeenCalledWith(current.scene, ['luffy', 'akainu'], expect.anything());
     expect(mocks.preloadMenu).toHaveBeenCalledTimes(1);
     expect(mocks.playMusic).not.toHaveBeenCalled();
     expect(mocks.stopMusic).not.toHaveBeenCalled();
@@ -181,7 +181,7 @@ describe('preload prevents invalid battles', () => {
     mocks.loadInterfaces.mockImplementationOnce(() => new Promise(resolve => { done = resolve; }));
     current.scene.create();
     expect(current.navigation.start).not.toHaveBeenCalled();
-    expect(mocks.loadInterfaces).toHaveBeenCalledWith(current.scene, ['luffy', 'akainu', 'labubu', 'twinkle'], expect.anything());
+    expect(mocks.loadInterfaces).toHaveBeenCalledWith(current.scene, ['luffy', 'akainu', 'labubu', 'twinkle', 'aokiji', 'shanks', 'sanji'], expect.anything());
     expect(mocks.playMusic).not.toHaveBeenCalled();
     expect(mocks.releaseUnused).not.toHaveBeenCalled();
     done({ ok: true, failures: [] }); await flush();
@@ -210,17 +210,35 @@ describe('preload prevents invalid battles', () => {
     expect(mocks.releaseUnused).toHaveBeenCalledWith(current.scene, ['luffy', 'akainu']);
   });
 
-  it('does not admit a full match with failed required sounds', async () => {
+  it('admits valid full art with failed audio and records the optional degradation1020', async () => {
     const current = fixture({ ...entry, mode: 'cpu', scope: 'full' });
     mocks.loadAnime.mockResolvedValue(valid(true));
     mocks.preloadAudio.mockResolvedValue({ fetched: 1, decoded: 1, failed: ['voice.ogg'] });
     current.scene.create(); await flush();
-    expect(current.navigation.start).not.toHaveBeenCalled();
-    expect(current.values.get('presentationLoadResult')).toMatchObject({ ok: false, issues: ['声音未能载入：voice.ogg'] });
+    expect(current.navigation.start).toHaveBeenCalledWith('Fight', expect.objectContaining({ scope: 'full' }));
+    expect(current.values.get('presentationLoadResult')).toMatchObject({ ok: true });
+    expect(current.values.get('audioLoadDegradation1020')).toMatchObject({ optional: true, failed: ['voice.ogg'] });
     expect(mocks.playMusic).not.toHaveBeenCalled();
     expect(mocks.stopMusic).toHaveBeenCalledTimes(1);
-    current.controls.get('重新载入')!();
-    expect(current.navigation.restart).toHaveBeenCalledWith(expect.objectContaining({ retryAudio: true }));
+  });
+
+  it.each(['preload', 'retry', 'menu'] as const)('audio %s rejection alone never blocks valid art1020', async kind => {
+    const current = fixture({ ...entry, scope: 'full', ...(kind === 'retry' ? { retryAudio: true } : {}),
+      ...(kind === 'menu' ? { destination: 'Title' as const } : {}) });
+    mocks.loadAnime.mockResolvedValue(valid(true));
+    (kind === 'retry' ? mocks.retryAudio : kind === 'menu' ? mocks.preloadMenu : mocks.preloadAudio).mockRejectedValueOnce(new Error('audio unavailable fixture'));
+    current.scene.create(); await flush();
+    expect(current.navigation.start).toHaveBeenCalledWith(kind === 'menu' ? 'Title' : 'Fight', expect.anything());
+    expect(current.values.get('audioLoadDegradation1020')).toMatchObject({ optional: true, error: 'audio unavailable fixture' });
+  });
+
+  it('keeps failed character resources blocking even when audio also rejects1020', async () => {
+    const current = fixture({ ...entry, scope: 'full' });
+    mocks.loadAnime.mockRejectedValueOnce(new Error('actual character image failure'));
+    mocks.preloadAudio.mockRejectedValueOnce(new Error('independent audio failure'));
+    current.scene.create(); await flush();
+    expect(current.navigation.start).not.toHaveBeenCalled();
+    expect(current.values.get('presentationLoadResult')).toMatchObject({ ok: false, issues: ['actual character image failure'] });
   });
 
   it.each(['legacy', 'sample'] as const)('%s retains optional presentation loading', async mode => {

@@ -9,14 +9,14 @@ export function audioQuickControls(scene: Phaser.Scene, y: number): void {
   let closed = false;
   const status = scene.add.text(SCREEN_W / 2, y + ui(28), '', { fontFamily: UI.font, fontSize: font(12), color: UI.dim }).setOrigin(0.5).setDepth(10);
   const actions: readonly [string, () => Promise<unknown>][] = [
-    ['开启声音', () => audio.enableSound()],
+    ['开启声音', async () => audio.hudState() === 'ready' ? audio.toggleMute() : audio.enableSound()],
     ['试听打击', () => audio.preview()],
     ['重试失败音频', () => audio.retryFailed()],
   ];
-  actions.forEach(([label, action], index) => {
-    scene.add.text(SCREEN_W / 2 + ui((index - 1) * 142), y, label, {
+  const buttons = actions.map(([label, action], index) => {
+    return scene.add.text(SCREEN_W / 2 + ui((index - 1) * 118), y, label, {
       fontFamily: UI.font, fontSize: font(14), color: UI.accent,
-      backgroundColor: '#14213d', padding: { x: ui(12), y: ui(7) },
+      backgroundColor: '#132b3d', padding: { x: ui(10), y: ui(6) },
     }).setOrigin(0.5).setDepth(10).setInteractive({ useHandCursor: true }).on('pointerdown', () => {
       void action().then(() => {
         if (!closed) status.setText(sfxHudText(audio.hudState()));
@@ -25,7 +25,21 @@ export function audioQuickControls(scene: Phaser.Scene, y: number): void {
       });
     });
   });
-  const refresh = (): void => { status.setText(`音效：${sfxHudText(audio.hudState())} · 人物：${sfxHudText(audio.hudState('voice'))} · 音乐：${sfxHudText(audio.hudState('music'))}`); };
+  let previous = '';
+  const refresh = (): void => {
+    const states = [audio.hudState(), audio.hudState('voice'), audio.hudState('music')];
+    const version = states.join(',');
+    if (version === previous) return;
+    previous = version;
+    const retry = states.some(state => state?.endsWith('_failed') || state === 'unavailable');
+    buttons[0]!.setText(states[0] === 'ready' ? '关闭声音' : '开启声音');
+    buttons[2]!.setVisible(retry);
+    buttons.forEach((item, index) => item.setX(SCREEN_W / 2 + ui((index - (retry ? 1 : 0.5)) * 118)));
+    const labels = ['音效', '人物', '音乐'];
+    status.setText(new Set(states).size === 1 ? sfxHudText(states[0]!) :
+      states.map((state, i) => `${labels[i]} ${sfxHudText(state)}`).join('   /   '));
+    status.setScale(Math.min(1, ui(420) / Math.max(1, status.width)));
+  };
   scene.events.on('update', refresh);
   scene.events.once('shutdown', () => {
     closed = true;

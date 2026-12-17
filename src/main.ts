@@ -23,9 +23,7 @@ const game = new Phaser.Game({
   antialias: true,
   pixelArt: false,
   roundPixels: false,
-  // Bound redundant high-refresh rendering. A 60 limit in Phaser discards the
-  // remainder and can undershoot 60 on 120/144/165 Hz displays; logic stays 60 Hz.
-  fps: { limit: 120 },
+  // Render on the browser refresh clock. FixedStep owns the 60 Hz gameplay clock.
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,

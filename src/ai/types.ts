@@ -49,6 +49,8 @@ export interface AiProfile {
   /** 距离分区（像素） */
   closeRange: number;
   midRange: number;
+  /** A short-range fighter may pause behind a guard, instead of idling inside an opponent's reach. */
+  guardOnApproach?: boolean;
   far: AiOption[];
   mid: AiOption[];
   close: AiOption[];
@@ -59,7 +61,7 @@ export interface AiProfile {
   /** 对手倒地时的起身压制 */
   okizeme: AiOption[];
   /** 命中确认后的连段续招（按当前招式 id 匹配；'*' 任意） */
-  followups: { from: readonly string[]; options: AiOption[] }[];
+  followups: { from: readonly string[]; options: AiOption[]; confirmHitId?: number }[];
   /** 验收用指定连段：from 命中且仍在取消窗口时固定取消到 action */
   confirmCombo?: { from: string; action: AiAction };
   /** 确反（对手收招时）用的选项；省略则用 close */

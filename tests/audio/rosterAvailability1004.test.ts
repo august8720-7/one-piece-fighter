@@ -15,8 +15,8 @@ describe('reviewed audio does not promote an incomplete character', () => {
     }
   });
   it('allows explicit current participants without leaking another prepared character', () => {
-    expect(availablePcRosterIds(true, '?rosterPreview=0929&p1=aokiji&p2=aokiji')).toEqual(['aokiji']);
-    expect(availablePcRosterIds(false, '?rosterPreview=0929&p1=aokiji')).toEqual([]);
+    expect(availablePcRosterIds(true, '?rosterPreview=0929&p1=zoro&p2=zoro')).toEqual(['aokiji', 'shanks', 'sanji', 'zoro']);
+    expect(availablePcRosterIds(false, '?rosterPreview=0929&p1=zoro')).toEqual(['aokiji', 'shanks', 'sanji']);
     const active = withAvailableRosterAudio(samples.cues as CueCatalog, ['aokiji']);
     expect(active['voice.aokiji.attack']).toBeDefined();
     expect(active['voice.shanks.attack']).toBeUndefined();

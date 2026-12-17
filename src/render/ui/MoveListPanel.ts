@@ -19,6 +19,7 @@ export class MoveListPanel {
     private readonly defs: [FighterDef, FighterDef],
     private readonly modes: ControlModes = ['classic', 'classic'],
     private readonly resolveDefs?: () => [FighterDef, FighterDef],
+    private readonly onClose?: () => void,
   ) {}
 
   private get currentDefs(): [FighterDef, FighterDef] { return this.resolveDefs?.() ?? this.defs; }
@@ -85,6 +86,11 @@ export class MoveListPanel {
       .setOrigin(0.5)
       .setDepth(211);
     this.nodes.push(bg, title, hint);
+    if (this.onClose) {
+      this.nodes.push(this.scene.add.text(SCREEN_W - 24, 23, '关闭   Esc', {
+        fontFamily: UI.font, fontSize: '14px', color: UI.text, backgroundColor: '#294458', padding: { x: 12, y: 5 },
+      }).setOrigin(1, 0).setDepth(212).setInteractive({ useHandCursor: true }).on('pointerdown', this.onClose));
+    }
     MOVE_GROUPS.forEach((group, i) => {
       const tab = this.scene.add.text(126 + i * 236, 69, group.label, {
         fontFamily: UI.font, fontSize: '18px', color: i === this.groupIndex ? UI.title : UI.dim,

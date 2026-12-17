@@ -1,5 +1,5 @@
 import { MOVE_PRESENTATIONS } from './fx/movePresentation';
-import { ROSTER_FX_CANDIDATES } from './fx/rosterFxCandidates1003';
+import { ROSTER_FX_CANDIDATES, rosterFxPreviewEnabled } from './fx/rosterFxCandidates1003';
 import { releasedPcRosterIds } from '../characters/rosterAvailability1004';
 
 export interface PresentationResource {
@@ -43,6 +43,15 @@ export const COMMON_PRESENTATION_RESOURCES: readonly PresentationResource[] = [
 export const MENU_PRESENTATION_RESOURCES: readonly PresentationResource[] = [stageResources[0]!];
 
 export const CHARACTER_RESOURCE_PLANS: Readonly<Record<string, CharacterResourcePlan>> = {
+  // Sanji's nine explicit body/material contracts are checked by the full entry gate.
+  // No personal atlas exists or is needed; the common pack remains strictly required below.
+  ...(rosterFxPreviewEnabled() || releasedPcRosterIds().includes('sanji') ? {
+    sanji: { presentation: [], downloadPrefixes: ['assets/characters/sanji/anime/'], downloadFiles: [] },
+  } : {}),
+  // Zoro's measured projectile/blade contracts are validated separately for full matches.
+  ...(rosterFxPreviewEnabled() || releasedPcRosterIds().includes('zoro') ? {
+    zoro: { presentation: [], downloadPrefixes: ['assets/characters/zoro/anime/'], downloadFiles: [] },
+  } : {}),
   ...Object.fromEntries(releasedPcRosterIds().flatMap(id => {
     const entry = ROSTER_FX_CANDIDATES[id];
     return entry ? [[id, {

@@ -2,10 +2,19 @@ import type { FightSceneData } from '../scenes/FightScene';
 
 export type PauseAction = 'resume' | 'settings' | 'moves' | 'cpu' | 'characters' | 'title';
 
+export function returnToSelection(data: FightSceneData): FightSceneData {
+  const result = { ...data, ...data.practiceOrigin };
+  delete result.practiceOrigin;
+  delete result.rolePractice;
+  return result;
+}
+
 /** 重新建立正式人机对局，不携带教学标记或训练中的状态。 */
 export function cpuChallengeData(data: FightSceneData): FightSceneData {
   const preserved = { ...data };
   delete preserved.tutorial;
+  delete preserved.practiceOrigin;
+  delete preserved.rolePractice;
   return { ...preserved, mode: 'cpu', difficulty: data.difficulty ?? 'normal', ...(data.art ? { scope: 'full' } : {}) };
 }
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aokijiDef } from '../../src/characters/aokiji/def';
 import { shanksDef } from '../../src/characters/shanks/def';
 import { akainuDef } from '../../src/characters/akainu/def';
+import { fujitoraDef } from '../../src/characters/fujitora/def';
 import { ROSTER_FX_CANDIDATES, rosterFxPreviewEnabled, rosterMoveFxIssues, rosterMoveFxReferences } from '../../src/render/fx/rosterFxCandidates1003';
 import { presentationResources } from '../../src/render/resourcePlan';
 import { createSampleFighter, sampleMoveIssues } from '../../src/render/anime/sampleMode';
@@ -31,7 +32,9 @@ describe('explicit candidate projectile FX', () => {
     }
     expect(rosterFxPreviewEnabled(false, '?rosterPreview=0929')).toBe(false);
     expect(rosterFxPreviewEnabled(true, '')).toBe(false);
-    expect(presentationResources('fight', ['aokiji']).unknownCharacterIds).toEqual(['aokiji']);
+    // Aokiji is now one of the accepted six; two new procedural Qs do not release their complete roles.
+    expect(presentationResources('fight', ['aokiji']).unknownCharacterIds).toEqual([]);
+    expect(presentationResources('fight', ['zoro', 'kizaru']).unknownCharacterIds).toEqual(['zoro', 'kizaru']);
     expect(presentationResources('menu', ['aokiji'], true).resources.some(item => item.key === 'fx-aokiji')).toBe(false);
     const plan = presentationResources('fight', ['aokiji', 'aokiji'], true);
     expect(plan.unknownCharacterIds).toEqual([]);
@@ -39,7 +42,7 @@ describe('explicit candidate projectile FX', () => {
     expect(plan.resources.some(item => item.key === 'fx-shanks')).toBe(false);
   });
 
-  it.each([[aokijiDef, 'sp_ice_lance'], [shanksDef, 'sp_haki_slash']] as const)('keeps $0.id projectile closed until both body and impact textures exist', (def, moveId) => {
+  it.each([[aokijiDef, 'sp_ice_lance'], [shanksDef, 'sp_haki_slash'], [fujitoraDef, 'sp_horizontal_gravity']] as const)('keeps $0.id projectile closed until both body and impact textures exist', (def, moveId) => {
     vi.stubEnv('DEV', true);
     vi.stubGlobal('window', { location: { search: '?rosterPreview=0929' } });
     const move = def.moves.find(item => item.id === moveId)!;

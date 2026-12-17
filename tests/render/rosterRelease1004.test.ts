@@ -51,6 +51,7 @@ describe('PC roster acceptance joins registration and resource loading', () => {
   });
 
   it('keeps the ordinary four-person production roster when none is accepted', async () => {
+    vi.doMock('../../src/render/anime/uiArtManifest.json', () => ({ default: { characters: {} } }));
     vi.stubEnv('DEV', false);
     vi.stubGlobal('window', { location: { search: '?rosterPreview=0929&p1=aokiji' } });
     vi.resetModules();

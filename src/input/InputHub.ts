@@ -84,7 +84,7 @@ export class InputHub {
   snapshot(): InputFrame {
     const k = this.keyboard.snapshot();
     const g = this.gamepad.snapshot();
-    const cur = { p1: k.p1 | g.p1, p2: k.p2 | g.p2 };
+    const cur: InputFrame = { ...k, p1: k.p1 | g.p1, p2: k.p2 | g.p2 };
     this.prev = cur;
     return cur;
   }
@@ -96,7 +96,7 @@ export class InputHub {
   edges(): InputFrame {
     const before = this.prev;
     const cur = this.snapshot();
-    return { p1: cur.p1 & ~before.p1, p2: cur.p2 & ~before.p2 };
+    return { p1: (cur.p1 & ~before.p1) | (cur.repressed?.[0] ?? 0), p2: (cur.p2 & ~before.p2) | (cur.repressed?.[1] ?? 0) };
   }
 
   /** 场景切换时清空锁存，避免上一个界面的确认键漏到下一个界面 */

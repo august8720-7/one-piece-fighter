@@ -6,7 +6,7 @@ import { ROLE_PRACTICES, practicesFor } from '../../src/render/ui/rolePractice';
 
 describe('six shared role cards', () => {
   it('each role shares its three existing choices with the practice contracts', () => {
-    expect(ROLE_PRACTICES).toHaveLength(18);
+    expect(ROLE_PRACTICES.filter(practice => ['luffy', 'akainu', 'labubu', 'twinkle', 'aokiji', 'shanks'].includes(practice.character))).toHaveLength(18);
     for (const [id, role] of Object.entries(ROLE_PLAYSTYLES)) {
       expect(practicesFor(id).map(practice => practice.moveId)).toEqual(role.choices.map(choice => choice.moveId));
       expect(role.win.length).toBeGreaterThan(0); expect(role.weakness.length).toBeGreaterThan(0);

@@ -4,12 +4,12 @@ import { rosterCandidates0929 } from '../../src/characters/rosterCandidates0929'
 import uiCandidates from '../../src/render/anime/rosterUiCandidates0929.json';
 
 describe('local roster candidate registration', () => {
-  it('registers all nineteen unique authoring definitions without changing the default four', () => {
+  it('registers all nineteen authoring definitions and only the three accepted additions', () => {
     const ids = rosterCandidates0929.map(({ def }) => def.id);
     expect(ids).toHaveLength(19);
     expect(new Set(ids).size).toBe(19);
     expect(ids.slice(-7)).toEqual(['blackbeard', 'roger', 'rocks', 'shiki', 'rayleigh', 'gaban', 'beckman']);
-    expect(Object.keys(characters)).toEqual(['luffy', 'akainu', 'labubu', 'twinkle']);
+    expect(Object.keys(characters)).toEqual(['luffy', 'akainu', 'labubu', 'twinkle', 'aokiji', 'shanks', 'sanji']);
     for (const { def, ai, anims } of rosterCandidates0929) {
       expect(ai).toBeDefined();
       expect(anims).toBeDefined();

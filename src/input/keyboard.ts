@@ -1,4 +1,4 @@
-import { Btn } from '@core/index';
+import { Btn, type InputFrame } from '@core/index';
 import { loadKeyConfig, toKeyMap, type KeyConfig } from './keymap';
 import { availableAwakeningBindings, loadAwakeningBindings, type AwakeningBindings } from './awakening';
 
@@ -12,6 +12,8 @@ import { availableAwakeningBindings, loadAwakeningBindings, type AwakeningBindin
 export class KeyboardInput {
   private held: [number, number] = [0, 0];
   private latched: [number, number] = [0, 0];
+  private readonly keys = new Map<string, readonly [number, number]>();
+  private previous: InputFrame = { p1: 0, p2: 0 };
   private maps: [Record<string, number>, Record<string, number>];
   private awakening: AwakeningBindings;
   /** 最近一次按下的键（键位设置界面用） */
@@ -49,6 +51,8 @@ export class KeyboardInput {
   }
 
   clear(): void {
+    this.keys.clear();
+    this.previous = { p1: 0, p2: 0 };
     this.held = [0, 0];
     this.latched = [0, 0];
   }
@@ -66,29 +70,33 @@ export class KeyboardInput {
       const s2 = e.code === 'NumpadEnter' ? Btn.Start : 0;
       const bits1 = (b1 ?? 0) | s1 | (e.code === this.awakening.p1 ? Btn.Awakening : 0);
       const bits2 = (b2 ?? 0) | s2 | (e.code === this.awakening.p2 ? Btn.Awakening : 0);
-      if (bits1) this.apply(0, bits1, down);
-      if (bits2) this.apply(1, bits2, down);
-      if (bits1 || bits2 || e.code.startsWith('F')) {
-        // F 键留给调试快捷键，其余绑定键阻止浏览器默认行为（滚动 / 聚焦）
-        if (bits1 || bits2) e.preventDefault();
+      if (!bits1 && !bits2) return;
+      e.preventDefault();
+      if (down) {
+        if (this.keys.has(e.code)) return;
+        this.keys.set(e.code, [bits1, bits2]);
+        this.latched[0] |= bits1 & ~this.held[0];
+        this.latched[1] |= bits2 & ~this.held[1];
+        this.held[0] |= bits1;
+        this.held[1] |= bits2;
+      } else if (this.keys.delete(e.code)) {
+        // A+B and C+D have dedicated bindings. Releasing one must not release another held key.
+        this.held = [0, 0];
+        for (const [p1, p2] of this.keys.values()) {
+          this.held[0] |= p1;
+          this.held[1] |= p2;
+        }
       }
     };
   }
 
-  private apply(i: 0 | 1, b: number, down: boolean): void {
-    if (down) {
-      this.held[i] |= b;
-      this.latched[i] |= b;
-    } else {
-      this.held[i] &= ~b;
-    }
-  }
-
-  snapshot(): { p1: number; p2: number } {
+  snapshot(): InputFrame {
     const p1 = this.held[0] | this.latched[0];
     const p2 = this.held[1] | this.latched[1];
+    const a = this.latched[0] & this.previous.p1, b = this.latched[1] & this.previous.p2;
     this.latched = [0, 0];
-    return { p1, p2 };
+    this.previous = a || b ? { p1, p2, repressed: [a, b] } : { p1, p2 };
+    return this.previous;
   }
 
   /** 取走最近按下的键 code（一次性），键位设置界面用 */

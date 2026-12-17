@@ -10,6 +10,7 @@ export class DebugOverlay {
   private showBoxes: boolean;
   private showFrames: boolean;
   private showInputs: boolean;
+  get exactFrame(): boolean { return this.showBoxes || this.showFrames; }
   private readonly gfx: Phaser.GameObjects.Graphics;
   private readonly text: Phaser.GameObjects.Text;
 

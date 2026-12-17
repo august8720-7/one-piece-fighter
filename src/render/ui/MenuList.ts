@@ -13,14 +13,15 @@ export interface MenuItem {
 export type MenuAction = 'select' | 'back' | 'left' | 'right' | null;
 
 export const UI = {
-  font: 'Georgia, "Palatino Linotype", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif',
+  font: '"Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", Arial, sans-serif',
+  display: 'Impact, "Arial Black", "Microsoft YaHei UI", sans-serif',
   mono: 'Consolas, "Cascadia Mono", "Microsoft YaHei", monospace',
-  title: '#ffd60a',
+  title: '#ffcd55',
   text: '#f4efe4',
-  dim: '#9aa8b5',
-  accent: '#ff9f1c',
-  p1: '#e63946',
-  p2: '#f4a261',
+  dim: '#a9bfce',
+  accent: '#ffba5e',
+  p1: '#ff6571',
+  p2: '#62d9f3',
   panel: 0x0b1220,
 };
 
@@ -42,6 +43,7 @@ export class MenuList {
     private readonly lineH = 16,
     fontSize = '11px',
     depth = 5,
+    rowWidth = 0,
   ) {
     this.lineH = ui(lineH);
     fontSize = font(fontSize);
@@ -50,6 +52,12 @@ export class MenuList {
       const t = scene.add
         .text(x, y + i * this.lineH, it.label, { fontFamily: UI.font, fontSize, color: it.disabled ? UI.dim : UI.text })
         .setDepth(depth);
+      if (rowWidth) {
+        t.setFixedSize(ui(rowWidth), this.lineH - ui(4));
+        t.on('pointerover', () => {
+          if (!this.items[i]?.disabled && !this.pending) { this.index = i; this.refresh(); }
+        });
+      }
       this.hook(t, i);
       this.texts.push(t);
     });
@@ -153,11 +161,11 @@ export function drawPanel(scene: Phaser.Scene, title: string, subtitle = ''): vo
   g.fillStyle(0x5c3d24, 1).fillRect(0, height - ui(7), width, ui(2));
   if (title) {
     scene.add
-      .text(width / 2, ui(36), title, { fontFamily: UI.font, fontSize: font(36), color: UI.title, fontStyle: 'bold' })
+      .text(width / 2, ui(24), title, { fontFamily: UI.display, fontSize: font(36), color: UI.text, fontStyle: 'bold' })
       .setOrigin(0.5, 0)
-      .setStroke('#2a1c12', ui(6));
+      .setStroke('#07101c', ui(4));
   }
   if (subtitle) {
-    scene.add.text(width / 2, ui(82), subtitle, { fontFamily: UI.font, fontSize: font(14), color: UI.dim }).setOrigin(0.5, 0);
+    scene.add.text(width / 2, ui(72), subtitle, { fontFamily: UI.font, fontSize: font(13), color: UI.dim }).setOrigin(0.5, 0);
   }
 }

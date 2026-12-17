@@ -17,9 +17,9 @@ const PORTRAIT_SIZE = 52;
 const PORTRAIT_GAP = 12;
 const ANIME = {
   text: '#f1eee5', mutedText: '#a7b8c3', ink: '#101b24', cyanText: '#8dcbd7',
-  plate: 0x13212c, border: 0x536a79, hpEmpty: 0x29353f,
-  hpFull: 0xaab9a9, hpMid: 0xc6a773, hpLow: 0xcf7370, hpLag: 0x865961,
-  meterEmpty: 0x203441, meterFull: 0x6ab6c8, meterPartial: 0x427e98, marker: 0xd4bd91,
+  plate: 0x081522, border: 0x48667b, hpEmpty: 0x27394b,
+  hpFull: 0x75e7b7, hpMid: 0xffca57, hpLow: 0xff5e62, hpLag: 0xbf4860,
+  meterEmpty: 0x203441, meterFull: 0xffcd55, meterPartial: 0x67d6e7, marker: 0xffcd55,
 };
 
 /** HUD：顶栏血条 + 底部气槽。血条必须一眼能认出来，不能做成细白线。 */
@@ -35,6 +35,7 @@ export class Hud {
   private readonly nameText: [Phaser.GameObjects.Text, Phaser.GameObjects.Text];
   private readonly names: [string, string];
   private lag: [number, number] = [1, 1];
+  private lastFrame = 0;
   private comboShow: [{ hits: number; dmg: number; ttl: number }, { hits: number; dmg: number; ttl: number }] = [
     { hits: 0, dmg: 0, ttl: 0 },
     { hits: 0, dmg: 0, ttl: 0 },
@@ -46,7 +47,7 @@ export class Hud {
   private readonly flagText: [Phaser.GameObjects.Text, Phaser.GameObjects.Text];
   private readonly sourceText: Phaser.GameObjects.Text;
 
-  constructor(scene: Phaser.Scene, names: [string, string], quotes: [readonly string[], readonly string[]] = [[], []], private readonly theme: 'classic' | 'anime' = 'classic', characterIds?: [string, string], private readonly controlModes: ControlModes = ['classic', 'classic']) {
+  constructor(scene: Phaser.Scene, names: [string, string], quotes: [readonly string[], readonly string[]] = [[], []], private readonly theme: 'classic' | 'anime' = 'classic', characterIds?: [string, string], private readonly controlModes: ControlModes = ['classic', 'classic'], onContinue?: () => void) {
     const existing = new Set(scene.children.list);
     const anime = theme === 'anime';
     this.quotes = quotes;
@@ -82,7 +83,7 @@ export class Hud {
     ];
 
     this.timerText = scene.add
-      .text(SCREEN_W / 2, 8, '99', { fontFamily: UI.font, fontSize: '36px', color: anime ? ANIME.text : '#fff6d0', fontStyle: 'bold' })
+      .text(SCREEN_W / 2, 5, '99', { fontFamily: UI.display, fontSize: '36px', color: anime ? UI.title : '#fff6d0', fontStyle: 'bold' })
       .setOrigin(0.5, 0)
       .setDepth(51)
       .setScrollFactor(0)
@@ -94,7 +95,7 @@ export class Hud {
       .setScrollFactor(0);
 
     this.banner = scene.add
-      .text(SCREEN_W / 2, 200, '', { fontFamily: UI.font, fontSize: '64px', color: anime ? ANIME.text : '#ffd60a', fontStyle: 'bold' })
+      .text(SCREEN_W / 2, 199, '', { fontFamily: UI.display, fontSize: '61px', color: anime ? UI.title : '#ffd60a', fontStyle: 'bold' })
       .setOrigin(0.5)
       .setDepth(60)
       .setScrollFactor(0)
@@ -107,10 +108,13 @@ export class Hud {
       .setScrollFactor(0)
       .setVisible(false);
 
-    const comboStyle = { fontFamily: UI.font, fontSize: '22px', color: anime ? ANIME.text : '#ffd60a', fontStyle: 'bold' };
+    if (onContinue) {
+      this.hint.setBackgroundColor('#0d1c2c').setPadding(12, 6).setInteractive({ useHandCursor: true }).on('pointerdown', onContinue);
+    }
+    const comboStyle = { fontFamily: UI.font, fontSize: '20px', color: UI.title, fontStyle: 'bold', stroke: '#0a1726', strokeThickness: 4 };
     this.combo = [
-      scene.add.text(MARGIN, 110, '', comboStyle).setDepth(55).setScrollFactor(0).setVisible(false),
-      scene.add.text(SCREEN_W - MARGIN, 110, '', comboStyle).setOrigin(1, 0).setDepth(55).setScrollFactor(0).setVisible(false),
+      scene.add.text(MARGIN, 119, '', comboStyle).setDepth(55).setScrollFactor(0).setVisible(false),
+      scene.add.text(SCREEN_W - MARGIN, 119, '', { ...comboStyle, align: 'right' }).setOrigin(1, 0).setDepth(55).setScrollFactor(0).setVisible(false),
     ];
     const meterStyle = { fontFamily: UI.font, fontSize: '16px', color: anime ? ANIME.cyanText : '#ffd60a', fontStyle: 'bold' };
     this.meterText = [
@@ -160,16 +164,20 @@ export class Hud {
     for (const s of this.comboShow) if (s.ttl > 0) s.ttl -= steps;
   }
 
-  draw(w: WorldState, extras?: { armor?: [boolean, boolean]; source?: string; opening?: boolean }): void {
+  draw(w: WorldState, extras?: { armor?: [boolean, boolean]; source?: string; opening?: boolean; practice?: boolean;
+    portStage?: number; compact?: boolean; spar?: boolean }): void {
     const g = this.gfx;
     const anime = this.theme === 'anime';
+    const elapsed = Math.max(0, w.frame - this.lastFrame);
+    this.lastFrame = w.frame;
     g.clear();
 
     if (anime) {
       g.fillStyle(ANIME.plate, 0.94).fillRect(0, 0, SCREEN_W, PLATE_H);
       g.fillStyle(ANIME.border, 0.65).fillRect(0, PLATE_H - 1, SCREEN_W, 1);
       g.fillStyle(0x101b24, 0.96).fillRect(SCREEN_W / 2 - 46, 0, 92, PLATE_H - 5);
-      g.fillStyle(ANIME.marker, 0.7).fillRect(MARGIN, 4, 44, 2).fillRect(SCREEN_W - MARGIN - 44, 4, 44, 2);
+      g.fillStyle(0xff5464).fillRect(MARGIN, 3, 400, 3);
+      g.fillStyle(0x49cce8).fillRect(SCREEN_W - MARGIN - 400, 3, 400, 3);
       g.fillStyle(ANIME.plate, 0.92).fillRect(0, METER_Y - 16, SCREEN_W, SCREEN_H - (METER_Y - 16));
       g.fillStyle(ANIME.border, 0.55).fillRect(0, METER_Y - 16, SCREEN_W, 1);
     } else {
@@ -184,7 +192,7 @@ export class Hud {
       const f = w.fighters[i]!;
       const ratio = Math.max(0, f.hp / f.def.maxHp);
       const lag = this.lag[i]!;
-      this.lag[i] = lag > ratio ? Math.max(ratio, lag - 0.006) : ratio;
+      this.lag[i] = lag > ratio ? Math.max(ratio, lag - 0.006 * elapsed) : ratio;
 
       const barMargin = MARGIN + (anime ? PORTRAIT_SIZE + PORTRAIT_GAP : 0);
       const x0 = i === 0 ? barMargin : SCREEN_W - barMargin - BAR_W;
@@ -201,13 +209,17 @@ export class Hud {
       const fill = anime ? ratio <= 0.25 ? ANIME.hpLow : ratio <= 0.5 ? ANIME.hpMid : ANIME.hpFull
         : ratio <= 0.25 ? 0xe63946 : ratio <= 0.5 ? 0xf4a261 : 0xffd60a;
       drawBar(ratio, fill);
+      if (anime) {
+        g.fillStyle(0xffffff, 0.2).fillRect(x0, BAR_Y, BAR_W, 3);
+        for (let n = 1; n < 4; n++) g.fillStyle(0x0b1925, 0.24).fillRect(x0 + BAR_W * n / 4, BAR_Y, 2, BAR_H);
+      }
       g.lineStyle(2, anime ? ANIME.border : 0xfff6d0, anime ? 0.95 : 0.9).strokeRect(x0 - 2, BAR_Y - 2, BAR_W + 4, BAR_H + 4);
 
       const hp = Math.max(0, Math.ceil(f.hp));
       this.nameText[i]!.setText(this.names[i]!).setPosition(i === 0 ? x0 : x0 + BAR_W, BAR_Y + BAR_H + 6).setOrigin(i === 0 ? 0 : 1, 0);
       this.hpText[i]!.setText(`${hp}`).setPosition(i === 0 ? x0 + 8 : x0 + BAR_W - 8, BAR_Y + 3).setOrigin(i === 0 ? 0 : 1, 0);
 
-      for (let r = 0; r < 2; r++) {
+      for (let r = 0; r < (extras?.portStage ? 0 : 2); r++) {
         const won = w.wins[i]! > r;
         const mx = anime ? i === 0 ? x0 + BAR_W - 9 - r * 16 : x0 + 9 + r * 16 : i === 0 ? x0 + BAR_W + 11 + r * 16 : x0 - 17 - r * 16;
         const my = anime ? BAR_Y + BAR_H + 15 : BAR_Y + BAR_H / 2;
@@ -222,9 +234,10 @@ export class Hud {
       if (f.state === 'block_stand' || f.state === 'block_crouch') flags.push('防御');
       if (extras?.armor?.[i]) flags.push('霸体');
       if (f.armorBroken && f.state === 'attack') flags.push('破霸');
-      this.flagText[i]!.setText(flags.join('  ')).setPosition(i === 0 ? x0 : x0 + BAR_W, BAR_Y + BAR_H + 24).setOrigin(i === 0 ? 0 : 1, 0);
+      const nameWidth = this.nameText[i]!.width + 14;
+      this.flagText[i]!.setText(flags.join('  ')).setPosition(i === 0 ? x0 + nameWidth : x0 + BAR_W - nameWidth, BAR_Y + BAR_H + 8).setOrigin(i === 0 ? 0 : 1, 0);
 
-      if (this.controlModes[i] === 'classic') {
+      if (extras?.compact || this.controlModes[i] === 'classic') {
       const mx0 = i === 0 ? MARGIN : SCREEN_W - MARGIN - METER_W;
       g.fillStyle(anime ? 0x0c151d : 0x000000, 1).fillRect(mx0 - 3, METER_Y - 3, METER_W + 6, METER_H + 6);
       g.fillStyle(anime ? ANIME.meterEmpty : 0x2a1f12, 1).fillRect(mx0, METER_Y, METER_W, METER_H);
@@ -238,41 +251,47 @@ export class Hud {
         g.fillStyle(anime ? fillAmt >= 1 ? ANIME.meterFull : ANIME.meterPartial : fillAmt >= 1 ? 0xffd60a : 0xf77f00, 1).fillRect(fx, METER_Y + 2, wpx, METER_H - 4);
       }
       g.lineStyle(2, anime ? ANIME.border : 0xc9b27a, 0.75).strokeRect(mx0 - 2, METER_Y - 2, METER_W + 4, METER_H + 4);
-      this.meterText[i]!.setText(`${stocks}`);
+      this.meterText[i]!.setText(`${stocks}`).setVisible(true);
       } else this.meterText[i]!.setVisible(false);
 
       const cs = this.comboShow[i]!;
       const t = this.combo[i]!;
       if (cs.ttl > 0 && cs.hits >= 2) {
-        t.setText(`${cs.hits} HITS\n${cs.dmg}`).setVisible(true).setAlpha(Math.min(1, cs.ttl / 20));
+        t.setText(`${cs.hits} 连击\n${cs.dmg} 伤害`).setVisible(true).setAlpha(Math.min(1, cs.ttl / 20));
       } else {
         t.setVisible(false);
       }
     }
 
     this.timerText.setText(w.timer < 0 ? '∞' : String(Math.ceil(w.timer / LOGIC_FPS)));
-    this.roundText.setText(`ROUND ${w.round}`);
+    this.roundText.setText(extras?.spar ? '练习战' : extras?.portStage ? `第 ${extras.portStage} / 6 战` : `ROUND ${w.round}`);
     this.sourceText.setText(extras?.source ? `素材 ${extras.source}` : '');
 
     switch (w.phase) {
       case 'intro':
-        this.showBanner(extras?.opening ? '对战准备' : w.phaseFrame < 40 ? `ROUND ${w.round}` : 'READY', extras?.opening ? '角色开场对白 · Enter / Start 跳过' : '');
+        if (extras?.portStage) {
+          this.showBanner(w.round > 1 ? '平局再战' : extras.spar ? '练习战' : `第 ${extras.portStage} 战`,
+            extras.spar ? '本战不计入连胜' : `对手    ${w.fighters[1].def.name}`);
+          break;
+        }
+        this.showBanner(extras?.opening ? '对战准备' : w.phaseFrame < 40 ? `ROUND ${w.round}` : 'READY', extras?.opening ? '点击或按 Enter 跳过开场' : '');
         break;
       case 'fight':
-        if (w.phaseFrame < 40) this.showBanner('FIGHT!', '');
+        if (w.phaseFrame < 40 && !extras?.practice) this.showBanner('FIGHT!', '');
         else this.hideBanner();
         break;
       case 'round_end': {
         const byTime = w.timer === 0;
-        const title = byTime ? 'TIME OVER' : w.phaseFrame < 40 ? 'K.O.' : `ROUND ${w.round}`;
-        const sub = w.roundWinner === null ? 'DRAW' : `${w.fighters[w.roundWinner]!.def.name} WINS`;
+        const title = byTime ? '时间到' : w.phaseFrame < 40 ? 'K.O.' : extras?.portStage ? `第 ${extras.portStage} 战` : `ROUND ${w.round}`;
+        const sub = w.roundWinner === null ? '平局 · 本战重赛' : `${w.fighters[w.roundWinner]!.def.name} 获胜`;
         this.showBanner(title, sub);
         this.showQuote(w, w.phaseFrame > 40);
         break;
       }
       case 'match_end': {
+        if (extras?.portStage) { this.hideBanner(); break; }
         const winner = w.wins[0]! > w.wins[1]! ? 0 : 1;
-        this.showBanner(`${w.fighters[winner]!.def.name} WINS`, 'Enter / NumEnter 继续');
+        this.showBanner(`${w.fighters[winner]!.def.name} 获胜`, '点击或按 Enter 查看战报');
         this.showQuote(w, true);
         break;
       }
@@ -306,6 +325,7 @@ export class Hud {
   }
 
   reset(): void {
+    this.lastFrame = 0;
     this.lag = [1, 1];
     for (const combo of this.comboShow) { combo.hits = 0; combo.dmg = 0; combo.ttl = 0; }
     for (const text of this.combo) text.setVisible(false);

@@ -1,5 +1,6 @@
 import { Btn, type HitEvent, type ControlMode } from '@core/index';
 import { keyLabel, type KeyConfig } from '@input/keymap';
+import { ROSTER_TUTORIAL_SPECIALS1020 } from './rosterTeaching1020';
 
 export const TUTORIAL_STEPS = ['walk', 'light', 'heavy', 'block', 'special', 'combo'] as const;
 export type TutorialStepId = (typeof TUTORIAL_STEPS)[number];
@@ -12,6 +13,7 @@ const SPECIAL_BY_CHAR: Record<string, { moveId: string; name: string }> = {
   twinkle: { moveId: 'sp_tiny_star', name: '小星弹' },
   aokiji: { moveId: 'sp_ice_lance', name: '冰矛·直射' },
   shanks: { moveId: 'sp_haki_slash', name: '霸气斩波' },
+  ...ROSTER_TUTORIAL_SPECIALS1020,
 };
 export function tutorialSpecial(charId: string): { moveId: string; name: string } {
   const special = SPECIAL_BY_CHAR[charId];

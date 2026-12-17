@@ -108,16 +108,18 @@ export class FighterView {
     // Only explicitly partitioned throw drawings place the victim between layers,
     // including the authored release pose after the actual launch/switch of sides.
     const layeredThrow = !!foregroundName && f.state === 'throw' && !!sim.move(f)?.throwData;
-    this.sprite.setFrame(name);
+    if (this.sprite.frame.name !== name) this.sprite.setFrame(name);
     this.drawnFrame = name;
     const fr = this.sprite.frame;
     const geometry = presentation?.attachments[name];
     const ox = geometry ? geometry.root.x / geometry.size.width : fr.customPivot ? fr.pivotX : 0.5;
     const oy = geometry ? geometry.root.y / geometry.size.height : fr.customPivot ? fr.pivotY : 1;
+    const x = this.strictFrames ? screenX : Math.round(screenX);
+    const y = this.strictFrames ? screenY : Math.round(screenY);
     this.sprite
       .setOrigin(ox, oy)
       .setScale(scale / (presentation?.textureDensity ?? 1))
-      .setPosition(Math.round(screenX), Math.round(screenY))
+      .setPosition(x, y)
       .setFlipX(f.facing === -1)
       .setVisible(true)
       .setAlpha(alpha)
@@ -127,7 +129,7 @@ export class FighterView {
     if (foregroundName && this.foreground) {
       this.foreground.setFrame(foregroundName).setOrigin(ox, oy)
         .setScale(scale / (presentation?.textureDensity ?? 1))
-        .setPosition(Math.round(screenX), Math.round(screenY)).setFlipX(f.facing === -1)
+        .setPosition(x, y).setFlipX(f.facing === -1)
         .setVisible(true).setAlpha(alpha).setDepth(13);
       if (tint === null) this.foreground.clearTint();
       else this.foreground.setTint(tint);

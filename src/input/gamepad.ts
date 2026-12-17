@@ -28,18 +28,18 @@ const BUTTON_BITS: Record<number, number> = {
 export class GamepadInput {
   /** 是否有任何手柄连接 */
   get connected(): boolean {
-    return this.pads().length > 0;
+    return this.pads().some(pad => pad?.connected);
   }
 
-  private pads(): Gamepad[] {
+  private pads(): readonly (Gamepad | null)[] {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return [];
-    return Array.from(navigator.getGamepads()).filter((p): p is Gamepad => p !== null && p.connected);
+    return navigator.getGamepads();
   }
 
   /** 读取当前两名玩家的位图 */
   snapshot(): { p1: number; p2: number } {
     const pads = this.pads();
-    return { p1: pads[0] ? readPad(pads[0]) : 0, p2: pads[1] ? readPad(pads[1]) : 0 };
+    return { p1: pads[0]?.connected ? readPad(pads[0]) : 0, p2: pads[1]?.connected ? readPad(pads[1]) : 0 };
   }
 }
 

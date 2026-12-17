@@ -5,7 +5,7 @@ import { moveRosterCursor, rosterDifficultyDirection } from '../../src/render/ui
 
 const mocks = vi.hoisted(() => ({
   input: { controlModes: ['simple', 'simple'], setControlModes: vi.fn(), edges: vi.fn(), keyConfig: {} },
-  audio: { play: vi.fn(), playPresentation: vi.fn() },
+  audio: { play: vi.fn(), playPresentation: vi.fn(), voicePlaying: vi.fn(() => false) },
   downloads: {}, warm: vi.fn(async (_downloads: object, _ids: readonly string[]) => undefined),
 }));
 vi.mock('phaser', () => ({ default: { Scene: class {} } }));

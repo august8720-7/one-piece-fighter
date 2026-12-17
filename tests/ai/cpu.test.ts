@@ -26,6 +26,17 @@ function cpuVsStanding(diff: Difficulty, cpuChar: 'akainu' | 'luffy', seed: numb
 }
 
 describe('Cpu', () => {
+  it('holds crouch guard relative to the current facing after the opponent crosses over', () => {
+    const sim = mk();
+    const guard = [{ weight: 1, action: { kind: 'block' as const, frames: 20, low: true } }];
+    const cpu = new Cpu(1, { ...characterAi.akainu!, close: guard, mid: guard, far: guard }, 'hard', 1);
+    const [other, self] = sim.state.fighters;
+    self.facing = -1;
+    expect(cpu.input(sim)).toBe(Btn.Right | Btn.Down);
+    other.x = self.x + px(50);
+    self.facing = 1;
+    expect(cpu.input(sim)).toBe(Btn.Left | Btn.Down);
+  });
   it('首次防御抽签未选中时，中立决策也不能绕过反应延迟', () => {
     const wait = [{ weight: 1, action: { kind: 'wait' as const, frames: 8 } }];
     const profile: AiProfile = { ...characterAi.akainu!, closeRange: -1, midRange: 999, close: wait, mid: wait, far: wait, punish: [] };
