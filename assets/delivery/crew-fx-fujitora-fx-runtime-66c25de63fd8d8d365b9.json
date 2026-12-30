@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "characterId": "fujitora",
+  "pages": [
+    {
+      "id": "p0",
+      "image": "atlas.png",
+      "data": "atlas.json",
+      "width": 1024,
+      "height": 1024
+    }
+  ],
+  "framePages": {
+    "gravity_wave": "p0",
+    "gravity_impact": "p0"
+  },
+  "anims": {},
+  "manifestSha256": "6e1a569d27417ea0a194e5fd3e758f5328393a0969108da22512860d569c5508"
+}

@@ -1,0 +1,56 @@
+{
+  "frames": {
+    "gravity_wave": {
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 661,
+        "h": 508
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 661,
+        "h": 508
+      },
+      "sourceSize": {
+        "w": 661,
+        "h": 508
+      }
+    },
+    "gravity_impact": {
+      "frame": {
+        "x": 2,
+        "y": 514,
+        "w": 401,
+        "h": 508
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 401,
+        "h": 508
+      },
+      "sourceSize": {
+        "w": 401,
+        "h": 508
+      }
+    }
+  },
+  "meta": {
+    "image": "atlas.png",
+    "size": {
+      "w": 1024,
+      "h": 1024
+    },
+    "scale": "1",
+    "manifestSha256": "6e1a569d27417ea0a194e5fd3e758f5328393a0969108da22512860d569c5508",
+    "sourceHashes": {
+      "fujitora_e_horizontal_gravity1023": "b8e0ae7fce25b18f5b1b62eaa3855c30fb3bd55a23f6688684e8f0d473abb77d"
+    }
+  }
+}

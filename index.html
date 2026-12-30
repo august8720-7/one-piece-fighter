@@ -22,6 +22,40 @@
         /* Phaser FIT/CENTER_BOTH owns the canvas margins and pointer bounds. */
         display: block;
       }
+      #startup {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        gap: 14px;
+        text-align: center;
+        color: #c3d5e3;
+        background: radial-gradient(ellipse at 50% 40%, #113047, #071929 62%);
+        font: 16px/1.6 "Microsoft YaHei UI", sans-serif;
+      }
+      #startup[hidden] { display: none; }
+      #startup strong {
+        color: #ffcf75;
+        font: clamp(28px, 5vw, 62px)/1.1 Impact, "Arial Black", sans-serif;
+        letter-spacing: .04em;
+      }
+      #startup strong::after {
+        content: "";
+        display: block;
+        width: 46px;
+        height: 3px;
+        margin: 22px auto 5px;
+        background: #ffcf75;
+      }
+      #startup a {
+        color: #ffcf75;
+        text-underline-offset: 4px;
+        justify-self: center;
+        visibility: hidden;
+        animation: offer-retry 0s 10s forwards;
+      }
+      #startup[data-failed] a { animation: none; visibility: visible; }
+      @keyframes offer-retry { to { visibility: visible; } }
       canvas {
         image-rendering: pixelated;
         box-shadow:
@@ -35,25 +69,27 @@
         box-shadow: 0 0 0 1px #354750, 0 24px 80px rgba(0, 0, 0, 0.55);
       }
     </style>
-    <script>
-      (() => {
-        const url = new URL(window.location.href);
-        if (!url.searchParams.has('art')) {
-          url.searchParams.set('art', 'anime');
-          if (!url.searchParams.has('scope')) url.searchParams.set('scope', 'full');
-          if (!url.searchParams.has('quality')) url.searchParams.set('quality', 'high');
-          window.history.replaceState(null, '', url);
-        }
-      })();
-    </script>
-    <script type="module" crossorigin src="./assets/index-Cst3kdCm.js"></script>
+    <script type="module" crossorigin src="./assets/index-BhAGWQmJ.js"></script>
     <link rel="preload" as="fetch" href="./assets/delivery/backdrop-1c144de459b9829ccfbd.webp" crossorigin="anonymous" fetchpriority="low">
-    <link rel="preload" as="fetch" href="./assets/delivery/labubu-ui-9d30ec4bbd5ff4f34f51.webp" crossorigin="anonymous" fetchpriority="low">
-    <link rel="preload" as="fetch" href="./assets/delivery/twinkle-ui-58131408d1e79dc2e8a5.webp" crossorigin="anonymous" fetchpriority="low">
-    <link rel="preload" as="fetch" href="./assets/delivery/audio-menu-4ced86561795a6f6734c.bin" crossorigin="anonymous" fetchpriority="low">
+    <link rel="preload" as="fetch" href="./assets/delivery/luffy-ui-1067689dfecddc6da580.webp" crossorigin="anonymous" fetchpriority="low">
+    <link rel="preload" as="fetch" href="./assets/delivery/akainu-ui-c735586b307e8bb9845d.webp" crossorigin="anonymous" fetchpriority="low">
+    <link rel="preload" as="fetch" href="./assets/delivery/crew-menu-2e67ace58370a389221f.bin" crossorigin="anonymous" fetchpriority="low">
+    <link rel="preload" as="fetch" href="./assets/delivery/crew-voice-menu-40d3566855e42749325d.bin" crossorigin="anonymous" fetchpriority="low">
+    <link rel="preload" as="fetch" href="./assets/delivery/crew-voice-rocks-menu-537962244c8ae81abfd4.bin" crossorigin="anonymous" fetchpriority="low">
+    <link rel="preload" as="fetch" href="./assets/delivery/crew-voice-blackbeard-menu-b0638ecf94940d19d0a8.bin" crossorigin="anonymous" fetchpriority="low">
+    <link rel="preload" as="fetch" href="./assets/delivery/crew-voice-roger-menu-acd3ec2cad1369406b5c.bin" crossorigin="anonymous" fetchpriority="low">
+    <link rel="preload" as="fetch" href="./assets/delivery/crew-voice-shiki-menu-75b2f6728aa13b7ca24a.bin" crossorigin="anonymous" fetchpriority="low">
+    <link rel="preload" as="fetch" href="./assets/delivery/crew-voice-rayleigh-menu-dee90c66a7e417361b9e.bin" crossorigin="anonymous" fetchpriority="low">
+    <link rel="preload" as="fetch" href="./assets/delivery/crew-voice-gaban-menu-27ed1dc03c9d002245e9.bin" crossorigin="anonymous" fetchpriority="low">
+    <link rel="preload" as="fetch" href="./assets/delivery/crew-voice-beckman-menu-c8a28fe3f1bea324d899.bin" crossorigin="anonymous" fetchpriority="low">
   </head>
   <body>
-    <div id="game"></div>
-    <a href="./assets/audio/music/CREDITS.txt" target="_blank" rel="noopener" style="position:fixed;right:10px;bottom:4px;color:#9ba5b0;font:11px sans-serif;text-decoration:none">音乐与音效来源</a>
+    <div id="game" role="region" aria-label="格斗游戏"></div>
+    <div id="startup">
+      <strong>ONE PIECE FIGHTER</strong>
+      <span id="startup-message" role="status">正在启动游戏…</span>
+      <a href="">重新载入</a>
+    </div>
+    <a id="music-credits" href="./assets/audio/music/CREDITS.txt" target="_blank" rel="noopener" style="position:fixed;right:10px;bottom:4px;color:#9ba5b0;font:11px sans-serif;text-decoration:none">音乐与音效来源</a>
   </body>
 </html>
