@@ -21,11 +21,11 @@ export class DiagnosticsPanel {
     dialog.setAttribute('aria-label', '游戏诊断');
     dialog.style.cssText = 'box-sizing:border-box;width:min(850px,94vw);height:86vh;background:#101b24;color:#d9e9ed;border:1px solid #638293;border-radius:12px;padding:24px;font:14px/1.5 Consolas,Microsoft YaHei,monospace';
     const title = document.createElement('h2');
-    title.textContent = '游戏诊断 · 0913';
+    title.textContent = '游戏诊断';
     const description = document.createElement('p');
     description.textContent = '这里显示游戏内部状态。输出电平不能证明系统扬声器已经发声。';
     const button = document.createElement('button');
-    button.textContent = '关闭 / Esc';
+    button.textContent = '关闭    Esc / 手柄 A';
     button.style.cssText = 'padding:8px 18px;margin-bottom:12px;cursor:pointer';
     button.onclick = () => this.close();
     const output = document.createElement('pre');

@@ -1,22 +1,25 @@
 import Phaser from 'phaser';
+import { ScrollingArena } from './scrollingArena';
+import { reducedMotion } from '../motionPrefs';
 import { STAGE_LEFT, STAGE_RIGHT, SUBPIXEL } from '@core/index';
 import { LAYOUT_H, LAYOUT_W, RENDER_SCALE, SCREEN_H, SCREEN_W, UI_SCALE } from '../screen';
 
 /**
  * 马林梵多：图片舞台可用时优先使用，缺图时回退到程序化舞台。
- * anime 样板保留完整同源构图，不把裁出的地面假装成独立透视层。
+ * 旧样板保留完整构图，宽场地使用画中步行面和远景各自的跟随速度。
  *
  * 视差系数：远景 0.15，中景 0.45，近景（地面）1.0。
  * 世界逻辑像素 → 屏幕：SCREEN_W/2 + (x - camera*k) * RENDER_SCALE。
  */
 export class Marineford {
+  private readonly scroll?: ScrollingArena;
   private readonly gfx: Phaser.GameObjects.Graphics;
   private readonly backdrop: Phaser.GameObjects.Image | null;
   private readonly floor: Phaser.GameObjects.TileSprite | null;
   /** 灰烬：固定种子伪随机的初始位置，随时间下落 */
   private readonly ash: { x: number; y: number; s: number; v: number }[] = [];
 
-  constructor(scene: Phaser.Scene, private readonly groundY: number, private readonly style: 'classic' | 'anime' = 'classic') {
+  constructor(scene: Phaser.Scene, private readonly groundY: number, private readonly style: 'classic' | 'anime' = 'classic', wide = false) {
     // Procedural stage details retain their 960 x 540 design coordinates.
     // Only this graphics object is scaled; image layers use actual backing pixels.
     this.gfx = scene.add.graphics().setDepth(-10).setScale(UI_SCALE);
@@ -27,6 +30,7 @@ export class Marineford {
       ? scene.add.tileSprite(0, 356 * UI_SCALE, SCREEN_W, SCREEN_H - 356 * UI_SCALE, 'marineford-floor').setOrigin(0).setDepth(-15)
       : null;
     this.floor?.setTileScale(0.78 * UI_SCALE, (SCREEN_H - 356 * UI_SCALE) / 349);
+    if (wide && style === 'anime' && this.backdrop) this.scroll = new ScrollingArena(scene, 'marineford', this.backdrop);
     let seed = 7;
     const rnd = () => {
       seed = (seed * 1103515245 + 12345) & 0x7fffffff;
@@ -37,7 +41,7 @@ export class Marineford {
     }
   }
 
-  draw(cameraX: number, frame: number): void {
+  draw(cameraX: number, frame: number, kick?: {x:number;y:number}|null, zoom = 1): void {
     const g = this.gfx;
     g.clear();
     const cam = cameraX / SUBPIXEL;
@@ -46,9 +50,8 @@ export class Marineford {
     const width = LAYOUT_W, height = LAYOUT_H;
     if (this.backdrop) {
       if (this.style === 'anime') {
-        // One complete image spans the viewport at every camera position. No separate floor pan,
-        // repeated crop or exposed image edge can break the original building/floor perspective.
-        this.backdrop.x = SCREEN_W / 2;
+        if (this.scroll) this.scroll.draw(cameraX, zoom, reducedMotion(), kick ?? null,frame);
+        else this.backdrop.x = SCREEN_W / 2;
         const laneTop = Math.max(height * 0.45, gy - 200);
         g.fillGradientStyle(0x24333f, 0x24333f, 0x24333f, 0x24333f, 0, 0, 0.18, 0.18)
           .fillRect(0, laneTop, width, gy - laneTop);

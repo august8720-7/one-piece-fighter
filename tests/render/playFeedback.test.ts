@@ -49,6 +49,20 @@ describe('playable PC feedback', () => {
     expect(sim.state.fighters[0].moveId).toBe('sp_neck_kick');
   });
 
+  it('latches a mouse tap, holds movement and clears it on interruption', () => {
+    const clicks = new SkillClicks(), neutral = { p1: 0, p2: Btn.Left };
+    clicks.hold(Btn.Right);
+    expect(clicks.take(neutral)).toMatchObject({ p1: Btn.Right, p2: Btn.Left, repressed: [Btn.Right, 0] });
+    expect(clicks.take(neutral)).toMatchObject({ p1: Btn.Right, repressed: [0, 0] });
+    clicks.release();
+    expect(clicks.take(neutral)).toBe(neutral);
+    clicks.hold(Btn.A); clicks.release();
+    expect(clicks.take(neutral).p1).toBe(Btn.A);
+    expect(clicks.take(neutral).p1).toBe(0);
+    clicks.hold(Btn.Down); clicks.clear();
+    expect(clicks.take(neutral)).toBe(neutral);
+  });
+
   it('changes its advice at real contact, and derives the report from one full string', () => {
     const sim = simAt(46), report = newMatchReport();
     const hint = () => fightHint(sim, bindings.p1);

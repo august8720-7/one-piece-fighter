@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Btn, FightSim, px, type Facing } from '../../src/core';
-import { akainuDef, luffyDef } from '../../src/characters';
+import { akainuDef, luffyDef, characters } from '../../src/characters';
 import { actionCanReach } from '../../src/ai/attackRange';
 
 const make = (facing: Facing, distance: number) => {
@@ -23,6 +23,19 @@ function actualHits(sim: FightSim, p2 = 0): number {
 }
 
 describe('CPU attack range', () => {
+  it.each([1, -1] as const)('朝向 %i：固定冰锥和连续冰墙只在实际覆盖目标时通过，飞行冰矛仍开放', (facing) => {
+    for (const line of [false, true]) for (const distance of [45, 62, 90, 117, 150, 185, 230, 300]) {
+      const sim = new FightSim({ p1: characters.aokiji!, p2: luffyDef, introFrames: 0, roundTime: -1, controlModes: ['simple', 'simple'] });
+      const [me, opp] = sim.state.fighters;
+      me.x = 0; me.facing = facing; me.meter = 300;
+      opp.x = px(distance) * facing; opp.facing = facing === 1 ? -1 : 1;
+      expect(actionCanReach({ kind: 'special', motion: '236', button: 'P' }, me, opp)).toBe(true);
+      const possible = actionCanReach({ kind: 'special', motion: line ? '236236' : '22', button: 'P' }, me, opp);
+      sim.step({ p1: line ? Btn.Skill8 : Btn.Skill4, p2: 0 });
+      expect(me.moveId).toBe(line ? 'sp_glacier_line' : 'sp_ice_spike');
+      expect(actualHits(sim) > 0).toBe(possible);
+    }
+  });
   it.each([1, -1] as const)('朝向 %i：重脚够不到时不能原地空挥，近身可以出招', (facing) => {
     const sim = new FightSim({ p1: akainuDef, p2: luffyDef, introFrames: 0 });
     const [me, opp] = sim.state.fighters;

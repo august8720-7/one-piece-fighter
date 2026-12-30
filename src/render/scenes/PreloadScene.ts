@@ -8,9 +8,14 @@ import { evaluateAnimeEntry } from '../anime/entryGate';
 import { audioQuickControls } from '../ui/audioQuickControls';
 import { adoptPresentation, legacyPresentation, presentationLabel, readPresentation, PRESENTATION_LOAD, type PresentationData } from '../presentation';
 import type { FightSceneData } from './FightScene';
-import { sharedDownloads } from '../assetDownloads';
+import { sharedDownloads, type DownloadProgress } from '../assetDownloads';
+import { goalAt, TRIAL_BOUTS } from '../ui/portTrial';
+import { ARENA_NAMES } from '../stage/arenaNames';
+import { arenaAt } from '../stage/arenaJourney';
 import { TITLE_CHARACTER_IDS } from '../ui/titleRoster';
 import { preloadOptionalAudio1020 } from '../../audio/nonvoicePolicy1020';
+import { getInputHub } from '@input/InputHub';
+import { beginArena } from '../stage/arenaArt';
 
 export type PreloadData = FightSceneData & PresentationData & {
   destination?: 'Title' | 'CharacterSelect';
@@ -23,17 +28,25 @@ export type PreloadData = FightSceneData & PresentationData & {
 export class PreloadScene extends Phaser.Scene {
   private data_!: PreloadData;
   private generation = 0;
+  private paintProgress: (() => void) | null = null;
 
   constructor() { super('Preload'); }
 
   init(data: PreloadData): void {
+    this.paintProgress = null;
     this.data_ = { ...data, ...adoptPresentation(this.registry, data) };
+  }
+
+  override update(): void {
+    // Hundreds of small network chunks may arrive during a single render frame.
+    this.paintProgress?.();
+    this.paintProgress = null;
   }
 
   create(): void {
     const generation = ++this.generation;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.generation++; });
-    this.add.rectangle(0, 0, SCREEN_W, SCREEN_H, 0x0b1220).setOrigin(0);
+    this.add.rectangle(0, 0, SCREEN_W, SCREEN_H, 0x071929).setOrigin(0);
     if (this.data_.failure?.length) { this.showFailure(this.data_.failure); return; }
     const active = (): boolean => generation === this.generation && this.scene.isActive();
     const data = this.data_;
@@ -42,14 +55,20 @@ export class PreloadScene extends Phaser.Scene {
     const title = menu ? 'ONE PIECE   /   FIGHTER'
       : `${characters[data.p1]?.name ?? data.p1}      VS      ${characters[data.p2]?.name ?? data.p2}`;
     const stage = menu ? '正在准备菜单' : data.rolePractice ? '正在准备角色练习' : data.mode === 'training' ? '正在准备训练' : '正在准备比赛';
-    const heading = this.add.text(SCREEN_W / 2, ui(191), title, {
+    const bout = data.portRun?.wins;
+    const ladder = !data.destination && bout !== undefined && Number.isInteger(bout) && bout >= 0 && bout < TRIAL_BOUTS;
+    const heading = this.add.text(SCREEN_W / 2, ui(202), title, {
       fontFamily: UI.display, fontSize: font(34), fontStyle: 'bold', color: UI.title,
     }).setOrigin(0.5);
-    const track = this.add.rectangle(ui(253), ui(249), ui(454), ui(6), 0x294458).setOrigin(0, 0.5);
-    const fill = this.add.rectangle(ui(253), ui(249), ui(454), ui(6), 0x62d9f3).setOrigin(0, 0.5);
+    const context = this.add.text(SCREEN_W / 2, ui(151), ladder
+      ? `${data.portSpar ? '本战复练' : '港口连战'}    /    第 ${bout + 1} 战    ·    ${ARENA_NAMES[arenaAt(bout)]}`
+      : menu ? 'GRAND  LINE    /    1  VS  1' : stage, { fontFamily: UI.font, fontSize: font(15), color: UI.dim }).setOrigin(0.5);
+    const track = this.add.rectangle(ui(253), ui(258), ui(454), ui(5), 0x294458).setOrigin(0, 0.5);
+    const fill = this.add.rectangle(ui(253), ui(258), ui(454), ui(5), 0xffcf75).setOrigin(0, 0.5);
     fill.displayWidth = 0;
     const label = this.add.text(SCREEN_W / 2, ui(301), stage, { fontFamily: UI.font, fontSize: font(16), color: UI.text, align: 'center', lineSpacing: ui(4) }).setOrigin(0.5);
-    const hint = this.add.text(SCREEN_W / 2, ui(380), menu ? '首次打开会加载高清素材' : '对战中按 Esc 暂停，按 F11 查看招式', {
+    const hint = this.add.text(SCREEN_W / 2, ui(378), ladder ? '本战目标    ' + goalAt(bout).title
+      : menu ? '选择角色后按回车开战' : '对战中按 Esc 暂停，按 F11 查看招式', {
       fontFamily: UI.font, fontSize: font(14), color: UI.dim,
     }).setOrigin(0.5);
     const downloads = sharedDownloads(this.game ?? this.registry);
@@ -58,22 +77,29 @@ export class PreloadScene extends Phaser.Scene {
     // Give required fighter assets the link. Fight.create starts the unchanged
     // battle track with the actual opening, instead of playing its intro while waiting.
     if (!data.destination) audio.stopMusic();
-    const unsubscribe = downloads.observe(progress => {
+    const paint = (progress: DownloadProgress) => {
       if (!active()) return;
-      const bytes = progress.totalBytes === undefined ? `已完成 ${progress.completed} 份文件`
-        : `${((progress.receivedBytes ?? 0) / 1_000_000).toFixed(1)} / ${(progress.totalBytes / 1_000_000).toFixed(1)} MB`;
+      const bytes = progress.totalBytes === undefined ? `已读取 ${progress.completed} 个文件`
+        : `已读取 ${((progress.receivedBytes ?? 0) / 1_000_000).toFixed(1)} MB`;
       const ratio = progress.totalBytes ? (progress.receivedBytes ?? 0) / progress.totalBytes : 0;
       fill.displayWidth = ui(454) * Math.max(0, Math.min(1, ratio));
-      label.setText(`${stage}\n${bytes}${progress.retry ? '\n连接较慢，正在自动重试…' : ''}`);
+      const status = progress.retry ? '连接较慢，正在自动重试…' : ratio >= 1 ? '正在校验并准备资源…' : bytes;
+      label.setText(progress.retry || ratio >= 1 ? status : stage + '    ·    ' + status);
+    };
+    const unsubscribe = downloads.observe(progress => {
+      this.paintProgress = () => paint(progress);
     });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, unsubscribe);
     const finish = (): void => {
       unsubscribe();
-      for (const node of [label, hint, heading, track, fill]) node.destroy();
+      this.paintProgress = null;
+      for (const node of [label, hint, heading, context, track, fill]) node.destroy();
     };
     const ids = data.destination === 'Title' && profile.art === 'anime' ? [...TITLE_CHARACTER_IDS]
       : data.destination ? Object.keys(characters) : [data.p1, data.p2];
     if (!menu) releaseUnusedFightAssets(this, ids);
+    // The arena painting loads beside the fighters. A slow or broken one never fails this gate.
+    const painting = data.destination ? null : beginArena(this, data);
     const loadAudio = () => menu ? audio.preloadMenu() : audio.preload(ids);
     const loadCharacters = async () => {
       if (menu) return loadAnimeInterfaces(this, ids, downloads);
@@ -89,7 +115,7 @@ export class PreloadScene extends Phaser.Scene {
       loadCharacters(),
       loadPresentationAssets(this, downloads, menu ? 'menu' : 'fight', menu ? [] : ids),
       preloadOptionalAudio1020(() => data.retryAudio ? audio.retryFailed().then(loadAudio) : loadAudio()),
-    ]).then(([characterResult, presentationAssets, audioResult]) => {
+    ]).then(async ([characterResult, presentationAssets, audioResult]) => {
       if (generation !== this.generation || !this.scene.isActive()) return;
       const loaded = profile.art === 'anime' ? characterResult as AnimeLoadResult : undefined;
       const invalidIds = [data.p1, data.p2].filter(id => !characters[id]);
@@ -108,6 +134,14 @@ export class PreloadScene extends Phaser.Scene {
       this.registry.set('audioLoadDegradation1020', { stage: menu ? 'menu' : 'fight',
         optional: true, failed: audioResult.failed, ...(audioResult.error ? { error: audioResult.error } : {}) });
       if (issues.length) { finish(); this.showFailure(issues); return; }
+      if (painting) {
+        unsubscribe();
+        this.paintProgress = null;
+        fill.displayWidth = ui(454);
+        label.setText('正在准备场地…');
+        await painting();
+        if (!active()) return;
+      }
       finish();
       this.registry.set(PRESENTATION_LOAD, { ok: true, scope: profile.scope, art: profile.art, stage: menu ? 'menu' : 'fight' });
       if (data.destination === 'Title') this.scene.start('Title', profile);
@@ -130,17 +164,28 @@ export class PreloadScene extends Phaser.Scene {
     this.add.text(SCREEN_W / 2, ui(94), profile.art === 'anime' ? '新版暂时无法开始' : '游戏暂时无法开始', { fontFamily: UI.font, fontSize: font(30), color: UI.title }).setOrigin(0.5);
     const incomplete = issues.some(issue => /缺少动作|缺少招式|完整动作覆盖/.test(issue));
     const timedOut = issues.some(issue => /超时|下载超过/.test(issue));
+    const checksum = issues.some(issue => /长度不足|长度超过|内容校验失败|哈希不匹配/.test(issue));
     const summary = incomplete
       ? '新版人物动作尚未制作齐全，完整比赛尚未开放。'
-      : timedOut ? '素材下载超时，自动重试后仍未完成。请检查网络后重新载入；已下载的文件会先检查是否可复用。'
-        : '人物、舞台、技能或声音未能完整载入，请重试。具体原因可在加载诊断中查看。';
+      : checksum ? '有一份素材不完整。按回车重新载入，已核对的素材可以继续使用。'
+        : timedOut ? '下载多次超时，请检查连接后重试。已经下载的素材会先检查能否复用。'
+          : '部分素材没能载入。请先重试，也可以打开加载诊断查看原因。';
     this.add.text(SCREEN_W / 2, ui(174), summary, {
       fontFamily: UI.font, fontSize: font(18), color: UI.text, align: 'center', wordWrap: { width: ui(720), useAdvancedWrap: true },
     }).setOrigin(0.5, 0);
-    this.add.text(SCREEN_W / 2, ui(294), '资源问题修复后可重试。进入旧版需要你主动选择。', { fontFamily: UI.font, fontSize: font(14), color: UI.dim }).setOrigin(0.5);
+    this.add.text(SCREEN_W / 2, ui(294), '回车重试    /    Esc 返回选人    /    旧版需手动选择', { fontFamily: UI.font, fontSize: font(14), color: UI.dim }).setOrigin(0.5);
+    let leaving = false;
+    let diagnosticOpen = false;
+    const actions: Array<() => void> = [];
     const button = (x: number, label: string, action: () => void): void => {
       const text = this.add.text(ui(x), ui(350), label, { fontFamily: UI.font, fontSize: font(18), color: UI.title, backgroundColor: '#20314d', padding: { x: ui(16), y: ui(12) } }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-      text.once('pointerdown', action);
+      const choose = () => {
+        if (diagnosticOpen || leaving) return;
+        leaving = true;
+        action();
+      };
+      actions.push(choose);
+      text.on('pointerdown', choose);
     };
     button(220, '重新载入', () => {
       const retry = { ...this.data_ };
@@ -157,6 +202,12 @@ export class PreloadScene extends Phaser.Scene {
       const data = { ...this.data_ };
       delete data.failure;
       const legacy = adoptPresentation(this.registry, legacyPresentation(profile));
+      const port = data.portRun || ('portSelect' in data && data.portSelect);
+      if (port) {
+        getInputHub().useMatchControls(null);
+        this.scene.restart({ ...legacy, p1: data.p1 ?? 'luffy', p2: data.p2 ?? 'akainu', mode: 'cpu', destination: 'CharacterSelect' });
+        return;
+      }
       this.scene.restart({ ...data, ...legacy });
     });
     audioQuickControls(this, ui(458));
@@ -175,7 +226,23 @@ export class PreloadScene extends Phaser.Scene {
     previous.on('pointerdown', () => { page = Math.max(0, page - 1); renderPage(); });
     next.on('pointerdown', () => { page = Math.min(pages.length - 1, page + 1); renderPage(); });
     const modal = [backdrop, details, close, pageLabel, previous, next];
-    close.on('pointerdown', () => { modal.forEach(item => item.setVisible(false)); });
+    const closeDetails = () => {
+      diagnosticOpen = false;
+      modal.forEach(item => item.setVisible(false));
+    };
+    close.on('pointerdown', closeDetails);
+    backdrop.setInteractive();
+    this.input?.keyboard?.on('keydown', (event: KeyboardEvent) => {
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (diagnosticOpen) {
+        if (event.code === 'Escape') closeDetails();
+        else if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
+          page = Math.max(0, Math.min(pages.length - 1, page + (event.code === 'ArrowLeft' ? -1 : 1)));
+          renderPage();
+        }
+      } else if (event.code === 'Enter' || event.code === 'NumpadEnter') actions[0]!();
+      else if (event.code === 'Escape') actions[1]!();
+    });
     this.add.text(SCREEN_W / 2, ui(397), '查看加载诊断', { fontFamily: UI.font, fontSize: font(14), color: UI.accent }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => {
       const canvas = this.game.canvas;
       const rect = canvas.getBoundingClientRect();
@@ -185,6 +252,7 @@ export class PreloadScene extends Phaser.Scene {
         return Array.from({ length: Math.max(1, Math.ceil(chars.length / 60)) }, (_, index) => chars.slice(index * 60, (index + 1) * 60).join(''));
       });
       pages = Array.from({ length: Math.ceil(lines.length / 22) }, (_, index) => lines.slice(index * 22, (index + 1) * 22).join('\n'));
+      diagnosticOpen = true;
       page = 0; renderPage(); modal.forEach(item => item.setVisible(true));
     });
   }

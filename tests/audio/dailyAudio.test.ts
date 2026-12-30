@@ -12,6 +12,29 @@ function enabledDaily() {
 }
 
 describe('daily sound timing from actual game ticks', () => {
+  it('skips a missing first speaker without starving the second or charging the first a cooldown', () => {
+    const ready = new Set(['voice.luffy.idle']);
+    const daily = new DailyAudio(id => ready.has(id));
+    const pair = [fighter({ characterId: 'gaban' }), fighter({ player: 1 })];
+    const heard: [number, string][] = [];
+    for (let tick = 1; tick <= 360; tick++) {
+      for (const cue of daily.step(pair, true, false, false, true)) {
+        heard.push([tick, cue.id]);
+        daily.notePlayed(cue.player!);
+      }
+    }
+    expect(heard).toEqual([[240, 'voice.luffy.idle']]);
+    ready.add('voice.gaban.idle');
+    expect(daily.step(pair, true, false, false, true)).toEqual([{id: 'voice.gaban.idle', player: 0}]);
+  });
+  it('keeps movement effects when neither fighter has a recording, including simultaneous dashes', () => {
+    const daily = new DailyAudio(() => false);
+    const pair = [fighter({ characterId: 'gaban', state: 'dash' }),
+      fighter({ characterId: 'beckman', player: 1, state: 'dash' })];
+    expect(daily.step(pair, true, false, false, true)).toEqual([
+      { id: 'sfx.gaban.movement', player: 0 }, { id: 'sfx.beckman.movement', player: 1 },
+    ]);
+  });
   it('waits four seconds and gives the longest-silent player one global slot every twenty seconds per player', () => {
     const daily = enabledDaily(), heard: [number, number][] = [];
     for (let tick = 1; tick <= 3600; tick++) {

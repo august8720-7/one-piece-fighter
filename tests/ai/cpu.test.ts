@@ -67,7 +67,7 @@ describe('Cpu', () => {
     expect(r.frames > 0 || r.hpLeft < luffyDef.maxHp * 0.85).toBe(true);
   });
 
-  it('困难 AI 看到贴身重拳起手，在反应窗口内按住防御（10 个种子中至少 8 个）', () => {
+  it('困难 AI 在贴身重拳前按下防御或先行截击（十个种子至少八个）', () => {
     let blocked = 0;
     for (let seed = 1; seed <= 10; seed++) {
       const sim = mk();
@@ -80,9 +80,25 @@ describe('Cpu', () => {
         const bits = cpu.input(sim);
         sim.step({ p1: 0, p2: bits });
         if (bits & Btn.Right) sawBlock = true; // P2 面朝左，Right = 后
-        if (sim.hits.some((e) => e.kind === 'block')) sawBlock = true;
+        if (sim.hits.some((e) => e.kind === 'block' || (e.kind === 'hit' && e.attacker === 1))) sawBlock = true;
       }
       if (sawBlock) blocked++;
+    }
+    expect(blocked).toBeGreaterThanOrEqual(8);
+  });
+
+  it('隔离先发攻击后，十个种子至少八个真正挡住重拳', () => {
+    let blocked = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const sim = mk();
+      for (let i = 0; i < 120; i++) sim.step({ p1: Btn.Right, p2: Btn.Left });
+      sim.step({ p1: 0, p2: 0 });
+      const cpu = new Cpu(1, { ...characterAi['akainu']!, close: [{ weight: 1, action: { kind: 'wait', frames: 1 } }] }, 'hard', seed);
+      sim.step({ p1: Btn.C, p2: 0 });
+      for (let f = 0; f < 11; f++) {
+        sim.step({ p1: 0, p2: cpu.input(sim) });
+        if (sim.hits.some(e => e.kind === 'block' && e.defender === 1)) { blocked++; break; }
+      }
     }
     expect(blocked).toBeGreaterThanOrEqual(8);
   });

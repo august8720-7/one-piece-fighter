@@ -17,8 +17,10 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.add.rectangle(0, 0, SCREEN_W, SCREEN_H, 0x0b1220).setOrigin(0);
-    this.add.text(SCREEN_W / 2, SCREEN_H / 2, 'LOADING', { fontFamily: UI.font, fontSize: font(22), color: UI.dim }).setOrigin(0.5);
+    const startup = typeof document === 'undefined' ? null : document.getElementById('startup');
+    if (startup) startup.hidden = true;
+    this.add.rectangle(0, 0, SCREEN_W, SCREEN_H, 0x071929).setOrigin(0);
+    this.add.text(SCREEN_W / 2, SCREEN_H / 2, '正在准备画面…', { fontFamily: UI.font, fontSize: font(18), color: UI.dim }).setOrigin(0.5);
     const profile = adoptPresentation(this.registry, presentationFromQuery(new URLSearchParams(window.location.search)));
     if (profile.art === 'anime') {
       // Opt-out is diagnostic/compatibility only; unsupported/slow probes also retain WebP.

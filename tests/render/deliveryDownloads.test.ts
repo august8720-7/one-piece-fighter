@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AssetDownloads, type DeliveryRecord } from '../../src/render/assetDownloads';
+import { AssetDownloads, CACHE_TIMEOUT, type DeliveryRecord } from '../../src/render/assetDownloads';
 import { DeliveryFormatSelection } from '../../src/render/deliveryFormats';
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 function record(text = 'firstSECOND', file = 'assets/delivery/sounds-test.bin'): DeliveryRecord {
@@ -20,6 +20,67 @@ function cacheFixture() {
 }
 
 describe('verified content delivery', () => {
+  it.each(['open', 'match', 'body', 'put', 'delete'])('bounds a stalled cache %s without trusting unverified bytes', async operation => {
+    vi.useFakeTimers();
+    const hang = () => new Promise<never>(() => {});
+    const saved = cacheFixture();
+    if (operation === 'match') saved.cache.match.mockImplementation(hang);
+    if (operation === 'body') saved.cache.match.mockResolvedValue(new Response(new ReadableStream({ start() {} })));
+    if (operation === 'put') saved.cache.put.mockImplementation(hang);
+    if (operation === 'delete') {
+      saved.cache.match.mockResolvedValue(new Response('damaged'));
+      saved.cache.delete.mockImplementation(hang);
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('firstSECOND')));
+    const pool = new AssetDownloads(undefined, { cache: operation === 'open' ? hang : saved.factory, records: { clip: record() } });
+    const play = pool.read('clip', r => r.text());
+    if (operation !== 'put') await vi.advanceTimersByTimeAsync(CACHE_TIMEOUT);
+    expect(await play).toBe('firstSECOND');
+    if (operation === 'put') await vi.advanceTimersByTimeAsync(CACHE_TIMEOUT);
+    expect(pool.diagnostics.cacheErrors).toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects truncated zero tails and excess stream bytes, including an otherwise valid zero-filled buffer', async () => {
+    const expected = record('abc\0');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('abc')).mockResolvedValueOnce(new Response('abc\0d')));
+    const pool = new AssetDownloads(undefined, { cache: async () => null, records: { a: expected } });
+    for (let i = 0; i < 2; i++) {
+      await expect(pool.read('a', r => r.text())).rejects.toMatchObject({ code: 'integrity' });
+    }
+  });
+
+  it('tracks this loading screen only, keeps parallel downloads, and forgets a failed attempt', async () => {
+    const records = { a: record(), b: record('next', 'assets/delivery/next.bin'), c: record('abc', 'assets/delivery/c.bin') };
+    const pool = new AssetDownloads(undefined, { cache: async () => null, records });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('firstSECOND')).mockResolvedValueOnce(new Response('bad!'))
+      .mockResolvedValueOnce(new Response('next')).mockResolvedValueOnce(new Response('abc')));
+    const first = vi.fn();
+    const stop = pool.observe(first);
+    await pool.read('a', r => r.text());
+    expect(first).toHaveBeenLastCalledWith(expect.objectContaining({ totalBytes: 11, receivedBytes: 11 }));
+    stop();
+    const next = vi.fn();
+    pool.observe(next);
+    expect(next).not.toHaveBeenCalled();
+    await expect(pool.read('b', r => r.text())).rejects.toMatchObject({ code: 'integrity' });
+    await Promise.all([pool.read('b', r => r.text()), pool.read('c', r => r.text())]);
+    expect(next).toHaveBeenLastCalledWith(expect.objectContaining({ totalBytes: 7, receivedBytes: 7 }));
+    expect(first).toHaveBeenLastCalledWith(expect.objectContaining({ totalBytes: 11, receivedBytes: 11 }));
+  });
+
+  it('can tear down a pending cache lookup without starting a network request', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn());
+    const pool = new AssetDownloads(undefined, { cache: () => new Promise(() => {}), records: { a: record() } });
+    const read = pool.read('a', r => r.text());
+    pool.destroy();
+    await expect(read).rejects.toMatchObject({ code: 'unavailable' });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('downloads only the resolved AVIF and never silently falls back after an integrity failure', async () => {
     const logical = 'assets/characters/luffy/anime/atlas.webp';
     const webp = { ...record('webp', 'assets/delivery/body.webp'), contentType: 'image/webp' };

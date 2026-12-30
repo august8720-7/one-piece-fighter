@@ -25,7 +25,10 @@ describe('port challenge integrated with the playable roster', () => {
       run = win.run;
     }
     expect(levels).toEqual(['easy', 'easy', 'normal', 'normal', 'hard', 'hard']);
-    expect(order.sort()).toEqual(PORT_PICKS.filter(id => id !== hero).sort());
+    expect(new Set(order).size).toBe(6);
+    expect(order).not.toContain(hero);
+    expect(order.every(id => PORT_PICKS.includes(id))).toBe(true);
+    if (PORT_PICKS.length === 7) expect(order.sort()).toEqual(PORT_PICKS.filter(id => id !== hero).sort());
     expect(records.get(hero)).toEqual({ wins: 6, bestFrames: 3600 });
     expect(() => portFight(run, profile, ['simple', 'simple'])).toThrow();
   });

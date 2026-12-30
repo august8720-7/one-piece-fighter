@@ -72,6 +72,83 @@ function setup(catalog = sampleCatalog, fetcher = vi.fn<typeof fetch>(exactFixtu
 }
 
 describe('sample-first playback and cache', () => {
+  it('offers only decoded daily voice recordings to the speaker queue', async () => {
+    const { engine } = setup({
+      'voice.luffy.move': { files: ['/step.wav'], group: 'voice' },
+      'voice.luffy.intro': { files: ['/intro.wav'], group: 'voice' },
+      'voice.akainu.idle': { files: [], group: 'voice' },
+      'sfx.luffy.movement': { files: ['/swish.wav'], group: 'sfx' },
+    });
+    await engine.preload();
+    expect(engine.readyForChatter('voice.luffy.move')).toBe(false);
+    await engine.unlock();
+    expect(engine.readyForChatter('voice.luffy.move')).toBe(true);
+    for (const id of ['voice.akainu.idle', 'voice.gaban.move', 'voice.luffy.intro', 'sfx.luffy.movement']) {
+      expect(engine.readyForChatter(id)).toBe(false);
+    }
+    await engine.destroy();
+  });
+  it('keeps a local voiced move over a normal impact, yet preserves the hit sound and a true KO', async () => {
+    const rig = setup({
+      hit_light: { files: ['/impact.wav'], group: 'sfx' },
+      'voice.akainu.sp_daifunka': { files: ['/lava.wav'], group: 'voice', preserveSentence: true, finishThroughHit: true },
+      'voice.akainu.hurt': { files: ['/hurt.wav'], group: 'voice', cooldownMs: 0 },
+      'voice.akainu.ko': { files: ['/ko.wav'], group: 'voice' },
+    });
+    await rig.engine.preload(); await rig.engine.unlock();
+    rig.engine.playEvent({ phase: 'start', characterId: 'akainu', player: 0, moveId: 'sp_daifunka' });
+    const yell = rig.sources.at(-1)!;
+    rig.engine.playEvent({ phase: 'hit', characterId: 'luffy', player: 1, defenderId: 'akainu', defenderPlayer: 0, damage: 30 });
+    expect(rig.engine.voicePlaying('voice.akainu.sp_daifunka', 0)).toBe(true);
+    expect(rig.engine.voicePlaying('voice.akainu.hurt', 0)).toBe(false);
+    expect(rig.engine.diagnostics().playing.some(s => s.cueId === 'hit_light')).toBe(true);
+    expect(yell.stop).not.toHaveBeenCalled();
+    rig.engine.playEvent({ phase: 'ko', characterId: 'akainu', player: 0 });
+    expect(yell.stop).toHaveBeenCalledOnce();
+    expect(rig.engine.voicePlaying('voice.akainu.ko', 0)).toBe(true);
+    await rig.engine.destroy();
+  });
+
+  it('finishes the winning call over a knockout, never leaks it to another round or exceeds two voices', async () => {
+    const rig = setup({
+      'voice.akainu.sp_inugami': { files: ['/blast.wav'], group: 'voice', preserveSentence: true, finishThroughHit: true },
+      'voice.luffy.ko': { files: ['/defeat.wav'], group: 'voice' },
+      'announcer.ko': { files: ['/ko.wav'], group: 'voice', priority: 95 },
+      'voice.akainu.win': { files: ['/winner.wav'], group: 'voice' },
+    });
+    await rig.engine.preload(); await rig.engine.unlock();
+    rig.engine.playEvent({ phase: 'start', characterId: 'akainu', player: 1, moveId: 'sp_inugami' });
+    const lastMove = rig.sources.at(-1)!;
+    rig.engine.clearFightSounds(1);
+    rig.engine.playEvent({ phase: 'ko', characterId: 'luffy', player: 0 });
+    expect(rig.engine.playPresentation({ phase: 'ko', key: 'finisher' })).toBe(false);
+    expect(lastMove.stop).not.toHaveBeenCalled();
+    expect(rig.engine.diagnostics().playing.filter(s => s.group === 'voice').map(s => s.cueId))
+      .toEqual(['voice.akainu.sp_inugami', 'voice.luffy.ko']);
+    lastMove.onended?.();
+    rig.engine.playEvent({ phase: 'win', characterId: 'akainu', player: 1 });
+    expect(rig.engine.voicePlaying('voice.akainu.win', 1)).toBe(true);
+    rig.engine.clearFightSounds();
+    expect(rig.engine.diagnostics().playing).toHaveLength(0);
+    await rig.engine.destroy();
+  });
+
+  it('rotates private variants across rounds without skipping a take on an interrupted request', async () => {
+    const rig = setup({
+      'voice.shanks.hurt': { files: ['/one.wav', '/two.wav'], group: 'voice', cooldownMs: 0, rotateAcrossRounds: true },
+    });
+    const heard: string[] = [];
+    rig.engine.onVoice(line => { if (line) heard.push(line.file); });
+    await rig.engine.preload(); await rig.engine.unlock();
+    const play = () => rig.engine.playCue('voice.shanks.hurt', { player: 0 });
+    expect(play()).toBe(true); expect(play()).toBe(false);
+    rig.engine.clearFightSounds();
+    expect(play()).toBe(true);
+    rig.engine.clearFightSounds();
+    expect(play()).toBe(true);
+    expect(heard).toEqual(['/one.wav', '/two.wav', '/one.wav']);
+    await rig.engine.destroy();
+  });
   it('captures one bounded post-master stream and releases only its own tap (device fixture, not real game recording)', async () => {
     vi.useFakeTimers();
     const rig = setup({});
@@ -636,6 +713,35 @@ describe('sample-first playback and cache', () => {
     expect(rig.engine.diagnostics().pending).toBe(0);
     await rig.engine.unlock();
     expect(rig.sources).toHaveLength(0);
+  });
+
+  it('keeps the background silent across round cleanup and preserves a manual pause on focus', async () => {
+    const rig = setup();
+    await rig.engine.unlock();
+    rig.engine.setBackground(true);
+    rig.engine.clearFightSounds();
+    rig.engine.resume();
+    expect(rig.engine.hudState()).toBe('paused');
+    rig.engine.setBackground(false);
+    expect(rig.engine.hudState()).toBe('ready');
+    rig.engine.pause();
+    rig.engine.setBackground(true);
+    rig.engine.setBackground(false);
+    expect(rig.engine.hudState()).toBe('paused');
+    rig.engine.resume();
+    expect(rig.engine.hudState()).toBe('ready');
+    await rig.engine.destroy();
+  });
+
+  it('recovers failed audio once on a new match, reuses the recovered sample', async () => {
+    const rig = setup({ hit_light: sampleCatalog.hit_light! });
+    rig.device.decodeAudioData.mockRejectedValueOnce(new Error('bad response'));
+    await rig.engine.unlock();
+    expect((await rig.engine.preload(['luffy'])).failed).toHaveLength(1);
+    expect((await rig.engine.preload(['luffy'])).failed).toHaveLength(0);
+    await rig.engine.preload(['luffy']);
+    expect(rig.fetcher).toHaveBeenCalledTimes(2);
+    await rig.engine.destroy();
   });
 
   it('reports decode failures and falls back without repeated downloads', async () => {

@@ -48,6 +48,22 @@ describe('animation and combat clocks', () => {
     }
   });
 
+  it('keeps the moving side smooth during an attack, including a slow-motion KO fall', () => {
+    const sim = fixture(), motion = new MotionPresentation();
+    const w = sim.state, [walker, striker] = w.fighters;
+    walker.state = 'walk_fwd'; striker.state = 'attack';
+    for (const phase of ['fight', 'round_end'] as const) {
+      w.phase = phase;
+      if (phase === 'round_end') walker.state = 'ko';
+      const x = walker.x;
+      motion.capture(w);
+      w.frame++; walker.x += px(4);
+      const visual = motion.sample(w, 0.25);
+      expect(visual.fighters[0].x).toBe(x + px(1));
+      expect(visual.fighters[1]).toBe(striker);
+      expect(walker.x).toBe(x + px(4));
+    }
+  });
   it('interpolates both positions and camera without mutating physics, and snaps on contact', () => {
     const sim = fixture(), track = new MotionPresentation();
     sim.step({ p1: Btn.Right, p2: 0 });

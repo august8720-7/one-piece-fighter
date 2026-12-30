@@ -1,3 +1,5 @@
+import { CREW_CAPACITY, CREW_COLUMNS } from './crewGrid';
+
 export interface UiRect {
   x: number;
   y: number;
@@ -20,12 +22,13 @@ export interface CharacterSelectLayout {
  * Pure 960x540 layout used by CharacterSelectScene. Keeping this calculation
  * outside Phaser makes roster growth and small-screen overflow testable.
  */
-export function characterSelectLayout(rosterSize: number): CharacterSelectLayout {
+export function characterSelectLayout(rosterSize: number, crew = false): CharacterSelectLayout {
   if (!Number.isInteger(rosterSize) || rosterSize < 1 || rosterSize > 24) {
     throw new RangeError('character select supports 1 to 24 fighters');
   }
 
-  const rosterColumns = Math.min(rosterSize, 8);
+  const sevenWide = rosterSize === 14 || rosterSize === CREW_CAPACITY || (crew && rosterSize <= CREW_CAPACITY);
+  const rosterColumns = Math.min(rosterSize, sevenWide ? CREW_COLUMNS : 8);
   const rosterRows = Math.ceil(rosterSize / rosterColumns);
   const compactRoster = rosterSize > 4;
   const twoRows = rosterRows > 1;

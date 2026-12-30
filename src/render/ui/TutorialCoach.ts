@@ -32,11 +32,11 @@ export class TutorialCoach {
   get stepId(): (typeof TUTORIAL_STEPS)[number] | null { return this.active ? this.progress.stepId : null; }
 
   constructor(scene: Phaser.Scene, private readonly p1CharId: string, private readonly onComplete: () => void, private readonly mode: ControlMode = 'classic') {
-    this.box = scene.add.rectangle(SCREEN_W / 2, 111, 760, 100, 0x0b1220, 0.94).setDepth(70).setStrokeStyle(2, 0xc9a227);
-    this.title = scene.add.text(SCREEN_W / 2, 76, '', { fontFamily: UI.font, fontSize: '18px', color: UI.title, fontStyle: 'bold' }).setOrigin(0.5).setDepth(71);
-    this.body = scene.add.text(SCREEN_W / 2, 107, '', { fontFamily: UI.font, fontSize: '16px', color: UI.text }).setOrigin(0.5).setDepth(71);
-    this.status = scene.add.text(SCREEN_W / 2, 137, '', { fontFamily: UI.font, fontSize: '13px', color: '#a0dfbd' }).setOrigin(0.5).setDepth(71);
-    this.skipButton = scene.add.text(SCREEN_W / 2 + 362, 73, '跳过 F12', { fontFamily: UI.font, fontSize: '13px', color: UI.dim }).setOrigin(1, 0.5).setDepth(72).setInteractive({ useHandCursor: true });
+    this.box = scene.add.rectangle(SCREEN_W / 2, 119, 600, 82, 0x0b1220, 0.94).setDepth(70).setStrokeStyle(2, 0xc9a227);
+    this.title = scene.add.text(SCREEN_W / 2, 94, '', { fontFamily: UI.font, fontSize: '18px', color: UI.title, fontStyle: 'bold' }).setOrigin(0.5).setDepth(71);
+    this.body = scene.add.text(SCREEN_W / 2, 120, '', { fontFamily: UI.font, fontSize: '16px', color: UI.text }).setOrigin(0.5).setDepth(71);
+    this.status = scene.add.text(SCREEN_W / 2, 145, '', { fontFamily: UI.font, fontSize: '13px', color: '#a0dfbd' }).setOrigin(0.5).setDepth(71);
+    this.skipButton = scene.add.text(SCREEN_W / 2 + 283, 94, '跳过 F12', { fontFamily: UI.font, fontSize: '13px', color: UI.dim }).setOrigin(1, 0.5).setDepth(72).setInteractive({ useHandCursor: true });
     this.skipButton.on('pointerdown', () => this.skip());
     layoutGroup(scene, [this.box, this.title, this.body, this.status, this.skipButton], 70);
     this.refresh(1);
@@ -49,7 +49,7 @@ export class TutorialCoach {
   /** Switching to optional role practice must not rewrite the old six-step record. */
   suspend(): void {
     this.active = false;
-    this.hide();
+    this.setVisible(false);
   }
   tick(sim: FightSim, p1: number): void {
     if (!this.active || sim.state.phase !== 'fight') return;
@@ -61,7 +61,7 @@ export class TutorialCoach {
         this.active = false;
         saveTutorial('complete', this.mode);
         // The completion callback opens the challenge menu; keep one clear completion heading.
-        this.hide();
+        this.setVisible(false);
         this.onComplete();
         return;
       }
@@ -69,15 +69,17 @@ export class TutorialCoach {
     if (this.feedbackFrames > 0) this.feedbackFrames--;
     this.refresh(f.facing);
   }
-  private hide(): void {
-    for (const obj of [this.box, this.title, this.body, this.status, this.skipButton]) obj.setVisible(false);
+  setVisible(visible: boolean): void {
+    for (const obj of [this.box, this.title, this.body, this.status, this.skipButton]) obj.setVisible(visible && this.active);
   }
   private refresh(facing: 1 | -1): void {
     const step = this.progress.stepId;
     if (!step) return;
     const names = { walk: '移动', light: '轻拳', heavy: '重拳', block: '防御', special: '特殊技', combo: '短连段' };
     this.title.setText(`${TUTORIAL_STEPS.indexOf(step) + 1}/${TUTORIAL_STEPS.length} ${names[step]}`);
-    this.body.setText(tutorialInstruction(step, this.p1CharId, getInputHub().keyConfig, facing, this.mode));
+    const hub = getInputHub();
+    this.body.setText(tutorialInstruction(step, this.p1CharId, hub.displayKeys ?? hub.keyConfig, facing, this.mode));
+    this.body.setScale(Math.min(1, 564 / Math.max(1, this.body.width)));
     this.status.setText(this.feedbackFrames > 0 ? '上一步完成 ✓' : step === 'combo' ? '如果断连，等对手站稳，再从轻拳开始' : '按 Esc 可暂停、改键或查看完整出招表');
   }
 }

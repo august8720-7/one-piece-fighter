@@ -198,6 +198,11 @@ export interface ProjectileState {
   ttl: number;
   box: BoxPx;
   durability: number;
+  contacted?: PlayerIndex;
+  attackType?: MoveType;
+  knockdown?: boolean;
+  wallBounce?: boolean;
+  armorBreak?: boolean;
   damage: number;
   guard: GuardType;
   hitstun: number;
@@ -388,6 +393,9 @@ export interface FighterState {
   moveId: string | null;
   /** 本次出招已命中的段号位掩码（bit hitId） */
   hitMask: number;
+  /** Local fighting edition. Contact-relative coordinates in world subpixels. */
+  iceTime?: { since:number; dx:number; dy:number; caster:PlayerIndex };
+  iceImmuneUntil?: number;
   /** 本次出招是否已命中或被防御（用于取消判定） */
   hasHit: boolean;
   /** 可取消的截止 stateFrame */
@@ -473,6 +481,8 @@ export type HitKind = 'hit' | 'block' | 'throw' | 'tech' | 'armor' | 'reflect' |
 /** 一次命中 / 防御 / 投技等事件，供渲染层做特效 / 音效。 */
 export interface HitEvent {
   frame: number;
+  /** Original melee intersection in world subpixels, captured before hit reactions and knockback. */
+  readonly overlap?: Readonly<Box>;
   /** Real defender state immediately before contact settlement, never inferred after launch. */
   defenderBefore?: Pick<FighterState, 'state' | 'moveId' | 'stateFrame' | 'airborne'>;
   kind: HitKind;

@@ -1,0 +1,54 @@
+{
+  "file": "assets/delivery/magma-contact-9d3636f1fb55d41d9085.webp",
+  "sha256": "9d3636f1fb55d41d9085c0f04978b49f5f0c456ee1db1a243aad7f98c60becf3",
+  "bytes": 271508,
+  "width": 833,
+  "height": 440,
+  "runtime": "b6663aa10a5a1f7eff489fe0e54c5ad18cd33b44eeda94463cf24fae31d15bba",
+  "anchors": {
+    "akainu/sp_daifunka/3": {
+      "x": 264.461359223301,
+      "y": 420.37514563106794
+    }
+  },
+  "frames": {
+    "akainu/sp_daifunka/6": {
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 829,
+        "h": 436
+      }
+    }
+  },
+  "attachments": {
+    "akainu/sp_daifunka/6": {
+      "size": {
+        "width": 829,
+        "height": 436
+      },
+      "root": {
+        "x": 264.461359223301,
+        "y": 420.37514563106794
+      },
+      "sockets": {
+        "shoulder": {
+          "x": 343.4050485436893,
+          "y": 109.53436893203883
+        },
+        "wrist": {
+          "x": 631.5495145631068,
+          "y": 112.49475728155339
+        },
+        "fist_tip": {
+          "x": 788.4500970873786,
+          "y": 112.49475728155339
+        },
+        "fist_center": {
+          "x": 710.4932038834951,
+          "y": 112.49475728155339
+        }
+      }
+    }
+  }
+}

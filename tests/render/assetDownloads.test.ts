@@ -10,6 +10,17 @@ function record(body: string, file: string): DeliveryRecord {
 }
 
 describe('public first-load downloads', () => {
+  it('evicts least recently used verified bytes without bypassing checks', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(String(url).includes('a.bin') ? 'aa' : String(url).includes('b.bin') ? 'bb' : 'cc')));
+    const pool = new AssetDownloads(undefined, { memoryBytes: 4, cache: async () => null,
+      records: { a: record('aa', 'assets/delivery/a.bin'), b: record('bb', 'assets/delivery/b.bin'), c: record('cc', 'assets/delivery/c.bin') } });
+    for (const name of ['a', 'b', 'a', 'c', 'a', 'b']) {
+      expect(await pool.read(name, r => r.text())).toBe(name.repeat(2));
+    }
+    expect(pool.diagnostics.memoryHits).toBe(2);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    pool.destroy();
+  });
   it('aborts active downloads and rejects queued work on permanent game teardown', async () => {
     vi.useFakeTimers();
     const signals: AbortSignal[] = [];

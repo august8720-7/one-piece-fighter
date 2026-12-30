@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { moveTitle } from '../../characters/crewEdition';
 import { Btn, type FighterDef, type InputFrame, type MoveData, type ControlModes } from '@core/index';
 import { keyLabel, type KeyBinding, type KeyConfig } from '@input/keymap';
 import { LAYOUT_H as SCREEN_H, LAYOUT_W as SCREEN_W } from '../screen';
@@ -71,14 +72,14 @@ export class MoveListPanel {
     const cfg = this.cfg;
     if (!cfg) return;
     this.clear();
-    const bg = this.scene.add.rectangle(0, 0, SCREEN_W, SCREEN_H, 0x07080c, 0.88).setOrigin(0).setDepth(210);
+    const bg = this.scene.add.rectangle(0, 0, SCREEN_W, SCREEN_H, 0x071929, 1).setOrigin(0).setDepth(210);
     const title = this.scene.add
-      .text(SCREEN_W / 2, 18, '出招表', { fontFamily: UI.font, fontSize: '28px', color: UI.title, fontStyle: 'bold' })
+      .text(SCREEN_W / 2, 12, '出招表', { fontFamily: UI.font, fontSize: '26px', color: UI.text, fontStyle: 'bold' })
       .setOrigin(0.5, 0)
       .setDepth(211)
-      .setStroke('#2a1c12', 5);
+      .setStroke('#071423', 2);
     const hint = this.scene.add
-      .text(SCREEN_W / 2, SCREEN_H - 18, `${keyLabel(cfg.p1.Left)} / ${keyLabel(cfg.p1.Right)} 切分类   ${keyLabel(cfg.p1.Up)} / ${keyLabel(cfg.p1.Down)} 翻页   ${keyLabel(cfg.p1.B)} / Esc 关闭   手柄方向键同样可用`, {
+      .text(SCREEN_W / 2, SCREEN_H - 18, `${keyLabel(cfg.p1.Left)} / ${keyLabel(cfg.p1.Right)} 切换分类    ${this.pageCount() > 1 ? keyLabel(cfg.p1.Up) + ' / ' + keyLabel(cfg.p1.Down) + ' 翻页    ' : ''}${keyLabel(cfg.p1.B)} / Esc 关闭    ·    方向按当前朝向显示，+ 表示同时按`, {
         fontFamily: UI.font,
         fontSize: '13px',
         color: UI.dim,
@@ -92,9 +93,10 @@ export class MoveListPanel {
       }).setOrigin(1, 0).setDepth(212).setInteractive({ useHandCursor: true }).on('pointerdown', this.onClose));
     }
     MOVE_GROUPS.forEach((group, i) => {
-      const tab = this.scene.add.text(126 + i * 236, 69, group.label, {
-        fontFamily: UI.font, fontSize: '18px', color: i === this.groupIndex ? UI.title : UI.dim,
-        backgroundColor: i === this.groupIndex ? '#303043' : '#111927', padding: { x: 14, y: 5 },
+      const active = i === this.groupIndex;
+      const tab = this.scene.add.text(138 + i * 228, 70, group.label, {
+        fontFamily: UI.font, fontSize: '16px', fontStyle: 'bold', color: active ? '#081c2d' : '#cbdeea',
+        backgroundColor: active ? '#ffcf75' : '#153149', fixedWidth: 224, align: 'center', padding: { y: 6 },
       }).setOrigin(0.5).setDepth(211).setInteractive({ useHandCursor: true });
       tab.on('pointerdown', () => { this.groupIndex = i; this.page = 0; this.draw(); });
       this.nodes.push(tab);
@@ -103,17 +105,25 @@ export class MoveListPanel {
       [this.currentDefs[0], cfg.p1, this.facing[0], 28],
       [this.currentDefs[1], cfg.p2, this.facing[1], SCREEN_W / 2 + 16],
     ];
+    const groupId = MOVE_GROUPS[this.groupIndex]!.id;
+    const rowsBySide = cols.map(([def]) => movesInGroup(def, groupId));
+    const rowHeight = Math.min(51, Math.floor(320 / Math.max(1, Math.min(MOVES_PER_PAGE, Math.max(...rowsBySide.map(rows => rows.length))))));
     for (const [player, [def, bind, face, x]] of cols.entries()) {
-      const rows = movesInGroup(def, MOVE_GROUPS[this.groupIndex]!.id);
+      const rows = rowsBySide[player]!;
+      const accent = player === 0 ? UI.p1 : UI.p2;
+      const mode = this.modes[player] === 'simple' ? '一键技能' : '经典搓招';
       const head = this.scene.add
-        .text(x, 101, `P${player + 1} ${def.name} ${face ? '→' : '←'}   ${rows.length}招`, { fontFamily: UI.font, fontSize: '16px', color: UI.accent, fontStyle: 'bold' })
+        .text(x, 97, `P${player + 1}    ${def.name} ${face ? '→' : '←'}`, { fontFamily: UI.font, fontSize: '17px', color: accent, fontStyle: 'bold' })
         .setDepth(211);
-      const keys = this.scene.add.text(x, 123, `方向 ↑${keyLabel(bind.Up)}  ↓${keyLabel(bind.Down)}  ←${keyLabel(bind.Left)}  →${keyLabel(bind.Right)}   + 表示同时按`, {
-        fontFamily: UI.font, fontSize: '12px', color: UI.dim,
+      const info = this.scene.add.text(x + 436, 100, `${mode}    /    ${rows.length} 招`, {
+        fontFamily: UI.font, fontSize: '13px', color: UI.dim,
+      }).setOrigin(1, 0).setDepth(211);
+      const keys = this.scene.add.text(x, 122, `移动    ${keyLabel(bind.Left)} 左     ${keyLabel(bind.Right)} 右     ${keyLabel(bind.Up)} 跳     ${keyLabel(bind.Down)} 蹲`, {
+        fontFamily: UI.font, fontSize: '13px', color: '#bfd2df',
       }).setDepth(211);
-      this.nodes.push(head, keys);
+      this.nodes.push(head, info, keys);
       const pageRows = rows.slice(this.page * MOVES_PER_PAGE, (this.page + 1) * MOVES_PER_PAGE);
-      pageRows.forEach((move, i) => this.drawMove(move, bind, face, x, 147 + i * 33, player as 0 | 1));
+      pageRows.forEach((move, i) => this.drawMove(move, bind, face, x, 145 + i * rowHeight, player as 0 | 1, rowHeight, def.skillSlots));
       if (!pageRows.length) {
         this.nodes.push(this.scene.add.text(x, 163, rows.length ? '本角色的招式已在前页列出' : '本角色无此类招式', {
           fontFamily: UI.font, fontSize: '15px', color: UI.dim,
@@ -121,7 +131,11 @@ export class MoveListPanel {
       }
     }
     const pages = this.pageCount();
-    const footer = this.scene.add.text(SCREEN_W / 2, 489, `${MOVE_GROUPS[this.groupIndex]!.label}   ${this.page + 1} / ${pages} 页   箭头按当前朝向显示`, {
+    const simple = this.modes.includes('simple') && (groupId === 'special' || groupId === 'super');
+    const help = simple ? '手柄先按住 RT，再按对应键。出招需满足气量和动作衔接条件。'
+      : groupId === 'ground' ? '下段要蹲防，中段要站防。换边后，防御方向也会改变。'
+      : groupId === 'air_throw' ? '跳起后再出空中招式，投技需要贴近对手。' : '连续输入方向，再按拳或脚。注意招式所需的气量。';
+    const footer = this.scene.add.text(SCREEN_W / 2, 493, pages > 1 ? `${this.page + 1} / ${pages} 页` : help, {
       fontFamily: UI.font, fontSize: '13px', color: UI.accent,
     }).setOrigin(0.5).setDepth(211);
     this.nodes.push(footer);
@@ -139,14 +153,22 @@ export class MoveListPanel {
     this.nodes.push(group);
   }
 
-  private drawMove(move: MoveData, bind: KeyBinding, face: boolean, x: number, y: number, player: 0 | 1): void {
-    const name = this.scene.add.text(x, y, move.name, { fontFamily: UI.font, fontSize: '15px', color: UI.text }).setDepth(211);
-    const properties = this.scene.add.text(x + 416, y + 1, moveProperties(move), {
-      fontFamily: UI.font, fontSize: '12px', color: UI.dim,
-    }).setOrigin(1, 0).setDepth(211);
-    const command = this.scene.add.text(x, y + 17, moveCommand(move, bind, face, this.modes[player], this.currentDefs[player].skillSlots), {
-      fontFamily: UI.font, fontSize: '13px', color: UI.title,
-    }).setDepth(211);
-    this.nodes.push(name, properties, command);
+  private drawMove(move: MoveData, bind: KeyBinding, face: boolean, x: number, y: number, player: 0 | 1, height: number, slots?: readonly string[]): void {
+    const tall = height >= 44;
+    const center = y + (height - 2) / 2;
+    const row = this.scene.add.rectangle(x - 3, y, 442, height - 2, 0x102b40).setOrigin(0).setDepth(210);
+    const name = this.scene.add.text(x + 7, tall ? center - 10 : center, moveTitle(move), {
+      fontFamily: UI.font, fontSize: '15px', color: UI.text, fontStyle: 'bold',
+    }).setOrigin(0, 0.5).setDepth(211);
+    const properties = this.scene.add.text(x + 430, tall ? center - 10 : center, moveProperties(move), {
+      fontFamily: UI.font, fontSize: '13px', color: '#acc7d6',
+    }).setOrigin(1, 0.5).setDepth(211);
+    const command = this.scene.add.text(x + (tall ? 7 : 126), tall ? center + 10 : center,
+      moveCommand(move, bind, face, this.modes[player], slots), {
+        fontFamily: UI.font, fontSize: '14px', color: '#ffd47f',
+      }).setOrigin(0, 0.5).setDepth(211);
+    name.setScale(Math.min(1, (tall ? 226 : 115) / Math.max(1, name.width)));
+    command.setScale(Math.min(1, (tall ? 418 : 294 - properties.width) / Math.max(1, command.width)));
+    this.nodes.push(row, name, properties, command);
   }
 }

@@ -1,4 +1,5 @@
 import contract from './rosterSfx1004.json';
+import { CREW_EDITION } from '../characters/crewEdition';
 import { availablePcRosterIds } from '../characters/rosterAvailability1004';
 import type { CueRequest, FightAudioEvent } from './audioTypes';
 
@@ -6,9 +7,25 @@ type ReleaseProfile = { cueId: string; projectile: boolean; releaseOnStart?: boo
 const profiles = contract.moves as Readonly<Record<string, Readonly<Record<string, ReleaseProfile>>>>;
 const checks = contract.fileChecks as Readonly<Record<string, { sha256: string; bytes: number }>>;
 
+/** Real releases have separate slots for a swing, confirmed grab, or projectile birth. */
+export function crewReleaseCues(event: FightAudioEvent, base: CueRequest[], hasCue: (id:string)=>boolean): CueRequest[] {
+  if (!event.moveId || !['start','swing','throw','projectile_spawn'].includes(event.phase)) return base;
+  const role=event.phase==='projectile_spawn' ? event.materialCharacterId ?? event.characterId : event.characterId;
+  const key='sfx.crew.'+role+'.'+event.moveId+'.';
+  if (event.phase==='start') {
+    return ['swing','throw','projectile_spawn'].some(p=>hasCue(key+p))
+      ? base.filter(c=>c.id!=='special') : base;
+  }
+  const id=key+event.phase;
+  if (hasCue(id)) return [...base.filter(c=>c.id!=='whoosh'&&c.id!==id), {id,player:event.player}];
+  if (event.phase==='swing' && hasCue(key+'projectile_spawn')) return base.filter(c=>c.id!=='whoosh');
+  return base;
+}
+
 /** Actual reviewed release cues; start/recover retain the existing shared sounds. */
 export function rosterReleaseEventCues(event: FightAudioEvent, base: CueRequest[], hasCue: (id: string) => boolean,
   available = availablePcRosterIds()): CueRequest[] {
+  if (CREW_EDITION) base=crewReleaseCues(event,base,hasCue);
   const detached = event.phase === 'projectile_spawn' || event.phase === 'projectile_end';
   const material = detached ? event.materialCharacterId ?? event.characterId : event.characterId;
   const profile = event.moveId ? profiles[material]?.[event.moveId] : undefined;

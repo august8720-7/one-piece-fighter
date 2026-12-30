@@ -1,5 +1,7 @@
 import { Btn, K, METER_STOCK, P, type FighterDef, type FighterState, type MoveData, type ControlMode } from '@core/index';
 import { keyLabel, type KeyBinding, type Action } from '@input/keymap';
+import { padSkillLabel } from '@input/gamepad';
+import { CREW_EDITION } from '../../characters/crewEdition';
 
 export const MOVE_GROUPS = [
   { id: 'ground', label: '地面招式' },
@@ -55,7 +57,11 @@ export function motionArrows(motion: string, facingRight: boolean): string {
 
 export function moveCommand(move: MoveData, bind: KeyBinding, facingRight: boolean, mode: ControlMode = 'classic', slots: readonly string[] = []): string {
   const slot = slots.indexOf(move.id);
-  if (mode === 'simple' && slot >= 0) return `${keyLabel(bind[`Skill${slot + 1}` as Action] ?? '')} · 一键（需满足空地 / 气量 / 取消条件）`;
+  if (mode === 'simple' && slot >= 0) {
+    const key = keyLabel(bind[`Skill${slot + 1}` as Action]);
+    const stance = move.input.stance === 'air' ? '空中' : move.input.stance === 'crouch' ? '蹲下' : '地面';
+    return `${key} · 一键    /    ${padSkillLabel(slot)}    ·    ${stance}`;
+  }
   const direction: string[] = [];
   if (move.input.stance === 'crouch' || move.input.down) direction.push('↓');
   if (move.input.direction) direction.push(motionArrows(String(move.input.direction), facingRight));
@@ -68,6 +74,7 @@ export function moveCommand(move: MoveData, bind: KeyBinding, facingRight: boole
 
 /** 出招姿态与防御属性不同：蹲拳不必然是下段，空中招式不等于对空。 */
 export function moveProperties(move: MoveData): string {
+  if (CREW_EDITION && move.id==='sp_ice_mirror') return '近身冻敌 · 远程弹反';
   const tags: string[] = [];
   if (move.meterCost) tags.push(`${move.meterCost / METER_STOCK}格气`);
   if (move.type === 'throw') tags.push(move.throwData?.techWindow === 0 ? '指令投' : '近身投');

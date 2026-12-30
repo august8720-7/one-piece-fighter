@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
+import { reducedMotion } from '../motionPrefs';
 
 interface SpriteGhost {
   sprite: Phaser.GameObjects.Sprite;
   life: number;
   maxLife: number;
+  alpha: number;
 }
 
 interface BoxGhost {
@@ -17,17 +19,30 @@ interface BoxGhost {
   maxLife: number;
 }
 
+/** A drawing exactly as the fighter sprite last showed it: same page, root, mirror and scale. */
+export interface GhostPose {
+  rotation?: number;
+  key: string;
+  frame: string;
+  x: number;
+  y: number;
+  originX: number;
+  originY: number;
+  flipX: boolean;
+  scale: number;
+}
+
 /**
- * 击飞 / 突进残影。精灵图集可用时叠半透明帧，否则画色块。
- * 屏幕坐标；每逻辑帧 tick，每渲染帧 draw。
+ * 击飞 / 突进 / 换帧残影。精灵图集可用时叠半透明帧，否则画色块。
+ * 屏幕坐标；每逻辑帧 tick，每渲染帧 draw。残影只是原画的低透明度副本，不做任何形变。
  */
 export class Afterimages {
   private readonly scene: Phaser.Scene;
   private readonly gfx: Phaser.GameObjects.Graphics;
   private readonly sprites: SpriteGhost[] = [];
   private readonly boxes: BoxGhost[] = [];
-  private spriteCursor = 0;
-  private static readonly SPRITE_CAP = 24;
+  /** Hard ceiling on ghost sprites alive at once, shared by every kind of afterimage. */
+  static readonly SPRITE_CAP = 8;
   private static readonly BOX_CAP = 24;
 
   constructor(scene: Phaser.Scene, private readonly worldLayer?: Phaser.GameObjects.Container) {
@@ -39,26 +54,47 @@ export class Afterimages {
     }
   }
 
-  spawnSprite(key: string, frame: string, x: number, y: number, flip: boolean, tint?: number, scale = 1): void {
-    if (!this.scene.textures.exists(key) || !this.scene.textures.get(key).has(frame)) return;
+  /** Number of ghost sprites currently showing. */
+  get active(): number {
+    return this.sprites.reduce((n, ghost) => n + (ghost.life > 0 ? 1 : 0), 0);
+  }
+
+  spawnSprite(key: string, frame: string, x: number, y: number, flip: boolean, tint?: number, scale = 1, life = 8, alpha = 0.4): void {
+    if (reducedMotion() || !this.scene.textures.exists(key) || !this.scene.textures.get(key).has(frame)) return;
     const slot = this.nextSprite(key);
-    slot.life = 8;
-    slot.maxLife = 8;
     slot.sprite.setTexture(key, frame);
     const fr = slot.sprite.frame;
+    this.show(slot, fr.customPivot ? fr.pivotX : 0.5, fr.customPivot ? fr.pivotY : 1, Math.round(x), Math.round(y), flip, scale, life, alpha, tint);
+  }
+
+  /** The outgoing pose of a frame change or a fast move, placed pixel for pixel where it was drawn. */
+  spawnPose(pose: GhostPose, life: number, alpha: number, tint?: number): void {
+    if (life <= 0 || reducedMotion() || !this.scene.textures.exists(pose.key) || !this.scene.textures.get(pose.key).has(pose.frame)) return;
+    const slot = this.nextSprite(pose.key);
+    slot.sprite.setTexture(pose.key, pose.frame);
+    this.show(slot, pose.originX, pose.originY, pose.x, pose.y, pose.flipX, pose.scale, life, alpha, tint);
+    slot.sprite.rotation = pose.rotation ?? 0;
+  }
+
+  private show(slot: SpriteGhost, originX: number, originY: number, x: number, y: number, flip: boolean, scale: number, life: number, alpha: number, tint?: number): void {
+    slot.life = life;
+    slot.maxLife = life;
+    slot.alpha = alpha;
+    slot.sprite.rotation = 0;
     slot.sprite
-      .setOrigin(fr.customPivot ? fr.pivotX : 0.5, fr.customPivot ? fr.pivotY : 1)
-      .setPosition(Math.round(x), Math.round(y))
+      .setOrigin(originX, originY)
+      .setPosition(x, y)
       .setFlipX(flip)
       .setScale(scale)
       .setVisible(true)
-      .setAlpha(0.4)
+      .setAlpha(alpha)
       .setDepth(9);
     if (tint === undefined) slot.sprite.clearTint();
     else slot.sprite.setTint(tint);
   }
 
   spawnBox(x: number, y: number, w: number, h: number, color: number): void {
+    if (reducedMotion()) return;
     const slot = this.boxes.find((b) => !b.alive) ?? this.boxes[0]!;
     slot.alive = true;
     slot.x = x;
@@ -74,7 +110,7 @@ export class Afterimages {
     for (const g of this.sprites) {
       if (g.life <= 0) continue;
       if (--g.life <= 0) g.sprite.setVisible(false);
-      else g.sprite.setAlpha(0.4 * (g.life / g.maxLife));
+      else g.sprite.setAlpha(g.alpha * (g.life / g.maxLife));
     }
     for (const b of this.boxes) {
       if (!b.alive) continue;
@@ -106,16 +142,19 @@ export class Afterimages {
     this.gfx.clear();
   }
 
+  /** Reuse an expired ghost, then grow up to the cap, then recycle the one closest to gone. */
   private nextSprite(key: string): SpriteGhost {
+    const idle = this.sprites.find((ghost) => ghost.life <= 0);
+    if (idle) return idle;
     if (this.sprites.length < Afterimages.SPRITE_CAP) {
       const sprite = this.scene.add.sprite(0, 0, key).setVisible(false).setDepth(9).setOrigin(0.5, 1);
       this.worldLayer?.add(sprite);
-      const ghost: SpriteGhost = { sprite, life: 0, maxLife: 1 };
+      const ghost: SpriteGhost = { sprite, life: 0, maxLife: 1, alpha: 0.4 };
       this.sprites.push(ghost);
       return ghost;
     }
-    const slot = this.sprites[this.spriteCursor]!;
-    this.spriteCursor = (this.spriteCursor + 1) % this.sprites.length;
-    return slot;
+    let oldest = this.sprites[0]!;
+    for (const ghost of this.sprites) if (ghost.life < oldest.life) oldest = ghost;
+    return oldest;
   }
 }

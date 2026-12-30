@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { PAD_HINTS } from '@input/gamepad';
 import type { FightSim } from '@core/index';
 import { getInputHub } from '@input/InputHub';
 import { keyLabel } from '@input/keymap';
@@ -28,11 +29,12 @@ export class Gear5PracticeCoach {
   refresh(sim: FightSim): void {
     if (!this.session) return;
     const hub = getInputHub();
-    const code = hub.awakeningBindings.p1;
+    const keys = (hub.displayKeys ?? hub.keyConfig).p1;
+    const code = keys === PAD_HINTS ? 'LT' : hub.awakeningBindings.p1;
     const fighter = sim.state.fighters[0];
     const def = { ...fighter.def, moves: sim.effectiveMoves(fighter) as typeof fighter.def.moves,
       ...(fighter.def.skillSlots ? { skillSlots: fighter.def.skillSlots.map(id => fighter.def.gear5?.replacements[id] ?? id) } : {}) };
-    const moves = GEAR5_CORE_MOVES.map(id => roleChoiceCommand(def, id, hub.keyConfig.p1, hub.controlModes[0], fighter.facing));
+    const moves = GEAR5_CORE_MOVES.map(id => roleChoiceCommand(def, id, keys, hub.controlModes[0], fighter.facing));
     const text = this.session.message(code ? keyLabel(code) : '手柄LT（觉醒键未绑定）', moves);
     if (this.prompt.text !== text) this.prompt.setText(text);
     this.prompt.setVisible(this.visible);

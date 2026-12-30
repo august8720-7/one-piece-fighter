@@ -47,6 +47,7 @@ const entry: PreloadData = { p1: 'luffy', p2: 'akainu', mode: 'training', art: '
 function fixture(data: PreloadData = entry) {
   const values = new Map<string, unknown>();
   const controls = new Map<string, () => void>();
+  const keyboard = new Map<string, (e: Partial<KeyboardEvent>) => void>();
   const shutdown: (() => void)[] = [];
   const text = (label = '') => {
     const object = {
@@ -63,12 +64,15 @@ function fixture(data: PreloadData = entry) {
   const navigation = { start: vi.fn(), restart: vi.fn(), isActive: () => true };
   Object.assign(scene, {
     scene: navigation,
+    input: { keyboard: { on: (name: string, callback: (e: Partial<KeyboardEvent>) => void) => keyboard.set(name, callback) } },
+    game: { canvas: { width: 960, height: 540, getBoundingClientRect: () => ({ width: 960, height: 540 }) } },
     registry: { get: (key: string) => values.get(key), set: (key: string, value: unknown) => values.set(key, value) },
     add: { rectangle: () => text(), text: (_x: number, _y: number, label: string) => text(label) },
     events: { once: vi.fn((event: string, callback: () => void) => { if (event === 'shutdown') shutdown.push(callback); }) },
   });
   scene.init(data);
-  return { scene, navigation, values, controls, shutdown: () => shutdown.forEach(callback => callback()) };
+  return { scene, navigation, values, controls, press: (code: string, repeat = false) => keyboard.get('keydown')!({ code, repeat }),
+    shutdown: () => shutdown.forEach(callback => callback()) };
 }
 const flush = async () => { for (let tick = 0; tick < 10; tick++) await Promise.resolve(); };
 beforeEach(() => {
@@ -106,7 +110,32 @@ describe('preload prevents invalid battles', () => {
     current.controls.get('重新载入')!();
     expect(current.navigation.restart).toHaveBeenLastCalledWith(expect.objectContaining({ art: 'anime', scope: 'sample', quality: 'high' }));
     current.controls.get('主动进入旧版')!();
-    expect(current.navigation.restart).toHaveBeenLastCalledWith(expect.objectContaining({ art: 'legacy', scope: 'full', quality: 'high' }));
+    expect(current.navigation.restart).toHaveBeenCalledTimes(1);
+    const second = fixture();
+    second.scene.create();
+    await flush();
+    second.controls.get('主动进入旧版')!();
+    expect(second.navigation.restart).toHaveBeenLastCalledWith(expect.objectContaining({ art: 'legacy', scope: 'full', quality: 'high' }));
+  });
+
+  it('keeps keyboard and mouse actions inside loading diagnostics until dismissed', () => {
+    vi.stubGlobal('window', { devicePixelRatio: 1 });
+    try {
+      const current = fixture({ ...entry, failure: ['missing'] });
+      current.scene.create();
+      current.controls.get('查看加载诊断')!();
+      current.press('Enter');
+      current.controls.get('主动进入旧版')!();
+      current.press('Escape');
+      current.press('Escape', true);
+      expect(current.navigation.restart).not.toHaveBeenCalled();
+      current.press('NumpadEnter');
+      expect(current.navigation.restart).toHaveBeenCalledWith(expect.objectContaining({ art: 'anime', retryAudio: true }));
+      const next = fixture({ ...entry, failure: ['missing'] });
+      next.scene.create();
+      next.press('Escape');
+      expect(next.navigation.restart).toHaveBeenCalledWith(expect.objectContaining({ destination: 'CharacterSelect', art: 'anime' }));
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('full-mode requests stay blocked when only sample coverage exists', async () => {

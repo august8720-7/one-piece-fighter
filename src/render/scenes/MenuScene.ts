@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { sfx } from '../../audio/Sfx';
+import { CREW_EDITION } from '../../characters/crewEdition';
 import { getInputHub } from '@input/InputHub';
 import { FixedStep } from '../FixedStep';
 import { SCREEN_H, SCREEN_W, font, ui } from '../screen';
@@ -11,9 +12,10 @@ import { adoptPresentation, readPresentation, type PresentationData } from '../p
 const ITEMS: { label: string; mode?: GameMode; scene?: string; tutorial?: boolean; practice?: boolean;
   heading: string; detail: string; tip: string }[] = [
   { label: '人机对战     VS CPU', mode: 'cpu', heading: '先赢两局，拿下比赛',
-    detail: '选好自己，再选电脑对手。\n可以从简单难度开始。', tip: '选人时用 ↑ ↓ 调整难度' },
+    detail: '选好自己，再选电脑对手。\n可以从简单难度开始。', tip: CREW_EDITION ? '选人时点击下方难度切换' : '选人时用 ↑ ↓ 调整难度' },
   { label: '角色练习     PRACTICE', mode: 'training', practice: true, heading: '先试出自己的打法',
-    detail: '每人三招，学会抓住出手时机。\n路飞、山治、赤犬还可以练连招。', tip: '选人页按 F3 直达连招' },
+    detail: CREW_EDITION ? '每人三招，再练基础和进阶两套连招。\n第一击打中后，对手会立刻尝试防御。'
+      : '每人三招，再练一套实战连招。\n第一击打中后，对手会立刻尝试防御。', tip: '选人页按 F3 直达连招' },
   { label: '双人对战     VERSUS', mode: 'versus', heading: '同屏对战',
     detail: '两人各自选定角色并确认。\n支持一把键盘或两只手柄。', tip: '没有小键盘时可在设置中改键' },
   { label: '自由训练     TRAINING', mode: 'training', heading: '自己安排对手的动作',
@@ -42,12 +44,20 @@ export class MenuScene extends Phaser.Scene {
   create(): void {
     sfx().resume(); sfx().playMusic('menu');
     drawPanel(this, '选择模式', 'MODE SELECT');
+    const back = () => this.scene.start('Title', readPresentation(this.registry));
+    this.input.keyboard?.on('keydown-ESC', back);
+    this.add.text(ui(34), ui(44), '‹ 返回   Esc', {
+      fontFamily: UI.font, fontSize: font(15), color: UI.text, backgroundColor: '#14283b', padding: { x: ui(10), y: ui(6) },
+    }).setInteractive({ useHandCursor: true }).on('pointerdown', back);
     this.step = new FixedStep();
     this.selected = -1;
     this.add.rectangle(ui(480), ui(274), ui(792), ui(318), 0x081522, 0.9).setDepth(1);
     this.add.rectangle(ui(448), ui(274), ui(1), ui(270), 0x48667b).setDepth(2);
     this.ribbon = this.add.rectangle(ui(266), ui(153), ui(333), ui(42), 0x263f50).setDepth(2);
-    this.menu = new MenuList(this, ui(150), ui(140), ITEMS.map(item => ({ label: item.label })), 48, '19px', 5, 285);
+    this.menu = new MenuList(this, ui(139), ui(141), ITEMS.map(item => {
+      const [label, value] = item.label.split(/\s{2,}/);
+      return { label: label!, value: value ?? '' };
+    }), 48, '18px', 5, 290, 274);
     const text = (y: number, size: number, color: string, bold = false) => this.add.text(ui(484), ui(y), '', {
       fontFamily: UI.font, fontSize: font(size), color, fontStyle: bold ? 'bold' : 'normal', lineSpacing: ui(11),
     }).setDepth(3);

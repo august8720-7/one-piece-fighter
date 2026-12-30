@@ -19,7 +19,7 @@ function advance(sim: FightSim, ticks: number, p2 = 0): HitEvent[] {
 }
 
 describe('entity-aligned new Gear5 geometry1017', () => {
-  for (const distance of [60, 85]) it(`keeps the real third-hit E cancel at ${distance}, with honest follow-up reach`, () => {
+  for (const distance of [0, 40, 60, 85]) it(`keeps the real third-hit E cancel at ${distance}, with honest follow-up reach`, () => {
     const sim = ready(distance), fighter = sim.state.fighters[0];
     const hits: HitEvent[] = [];
     sim.step({ p1: Btn.Skill1, p2: 0 });
@@ -33,10 +33,25 @@ describe('entity-aligned new Gear5 geometry1017', () => {
     sim.step({ p1: Btn.Skill2, p2: 0 });
     expect(fighter.moveId).toBe('g5_bounce_slam');
     const slam = advance(sim, 95).filter(event => event.moveId === 'g5_bounce_slam');
-    if (distance === 60) {
-      expect(slam.map(event => event.damage)).toEqual([150]);
-      expect(slam[0]?.defenderBefore?.state).toBe('idle'); // Legal cancel and later hit, not a guaranteed four-hit combo.
+    if (distance <= 60) {
+      expect(slam.map(event => event.damage)).toEqual([105]);
+      expect(slam[0]).toMatchObject({ comboHits: 4, comboDamage: 207, defenderBefore: { state: 'hit_stand' } });
     } else expect(slam).toEqual([]);
+  });
+  it('allows ground normal contact into Gear5 on hit and guard, never on whiff', () => {
+    for (const guard of [false, true]) {
+      const sim = ready(40), f = sim.state.fighters[0];
+      for (let tick = 0; tick < 20 && !f.hasHit; tick++) sim.step({ p1: tick === 0 ? Btn.A : 0, p2: guard ? Btn.Right : 0 });
+      expect(f.hasHit).toBe(true);
+      expect(sim.skillAvailability(0, 0).available).toBe(true);
+      advance(sim, f.hitstop);
+      sim.step({ p1: Btn.Skill1, p2: 0 });
+      expect(f.moveId).toBe('g5_elastic_rush');
+    }
+    const miss = ready(180);
+    miss.step({ p1: Btn.A, p2: 0 });
+    advance(miss, 6);
+    expect(miss.skillAvailability(0, 0).available).toBe(false);
   });
   it('retains a real jump intercept at85 and clear misses beyond all three entities', () => {
     const air = ready(85);

@@ -1,0 +1,12 @@
+{
+  "order": [
+    "luffy", "zoro", "sanji", "shanks", "whitebeard", "bigmom", "kaido",
+    "akainu", "aokiji", "kizaru", "fujitora", "ryokugyu", "garp", "sengoku",
+    "rocks", "blackbeard", "roger", "shiki", "rayleigh", "gaban", "beckman"
+  ],
+  "inherited": ["luffy", "sanji", "aokiji", "shanks", "akainu"],
+  "unvoiced": [],
+  "baseVoicePack": "pack04",
+  "voicePack": "voices03",
+  "effectsPack": "foley01"
+}

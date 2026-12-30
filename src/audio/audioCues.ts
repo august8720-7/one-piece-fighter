@@ -175,7 +175,7 @@ export function eventCues(event: FightAudioEvent, hasCue: (id: string) => boolea
     case 'hit':
       add(event.counter ? 'counter' : materialCharacter === 'akainu' && (move.startsWith('sp_') || move.startsWith('ult_') || move === 'st_c' || move === 'f_c')
         ? 'magma_hit' : hitSfxKind(event.damage ?? 0, false));
-      if (event.defenderId && event.defenderPlayer !== undefined) voice('hurt', event.defenderId, event.defenderPlayer);
+      if (!event.finalContact && event.defenderId && event.defenderPlayer !== undefined) voice('hurt', event.defenderId, event.defenderPlayer);
       break;
     case 'block': add('block'); break;
     case 'reflect':

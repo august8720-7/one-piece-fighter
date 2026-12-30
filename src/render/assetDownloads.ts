@@ -1,17 +1,26 @@
 import deliveryManifest from './deliveryManifest.json';
+import { CONTACT_PAGES, contactPage } from './anime/contactPages';
 import { fightDownloadUrls } from './resourcePlan';
 import { DeliveryFormatSelection, type DeliveryDefinition, type DeliveryRecord } from './deliveryFormats';
 import { probeAvifAlpha } from './avifProbe';
 
 export type { DeliveryRecord } from './deliveryFormats';
 export const DELIVERY_VERSION = deliveryManifest.version;
-const deliveryFormat = new DeliveryFormatSelection(deliveryManifest.records as Readonly<Record<string, DeliveryDefinition>>);
+const originalRecords: Record<string, DeliveryDefinition> = { ...deliveryManifest.records };
+for (const [id, page] of Object.entries(CONTACT_PAGES)) {
+  if (!page || originalRecords[`assets/characters/${id}/anime/runtime.json`]?.sha256 !== page.runtime) continue;
+  originalRecords[page.file] = { file: page.file, source: page.file, sha256: page.sha256, sourceSha256: page.sha256,
+    contentType: 'image/webp', bytes: page.bytes, preserveRgba: true };
+}
+const deliveryFormat = new DeliveryFormatSelection(originalRecords);
 export const prepareDeliveryFormat = (forceWebp = false): Promise<'webp' | 'avif'> => deliveryFormat.prepare(probeAvifAlpha, 300, forceWebp);
 export const deliveryRecord = (url: string): DeliveryRecord | undefined => deliveryFormat.records()[url];
 
 /** Network limits apply to each active file, not an entire character or time in the queue. */
 export const ASSET_DOWNLOAD_TIMEOUT = 90_000;
 export const ASSET_DOWNLOAD_ATTEMPTS = 2;
+/** A stalled optional local cache must never block the network or game startup. */
+export const CACHE_TIMEOUT = 1500;
 
 export class AssetDownloadError extends Error {
   constructor(readonly code: 'timeout' | 'unavailable' | 'invalid' | 'integrity', readonly url: string, message: string) {
@@ -24,6 +33,7 @@ export type DownloadPriority = 'critical' | 'background';
 type ByteCache = Pick<Cache, 'match' | 'put' | 'delete'>;
 export interface AssetDownloadOptions {
   records?: Readonly<Record<string, DeliveryRecord>>;
+  memoryBytes?: number;
   cache?: (() => Promise<ByteCache | null>);
 }
 
@@ -44,19 +54,40 @@ export class AssetDownloads {
   private readonly pending = new Map<string, Promise<ArrayBuffer>>();
   private readonly requestedPriorities = new Map<string, DownloadPriority>();
   private readonly verified = new Map<string, ArrayBuffer>();
+  private readonly memoryLimit: number;
+  private memoryUsed = 0;
+
+  private evict(identity: string): void {
+    const bytes = this.verified.get(identity);
+    if (!bytes) return;
+    this.memoryUsed -= bytes.byteLength;
+    this.verified.delete(identity);
+  }
+
+  private remember(identity: string, bytes: ArrayBuffer): void {
+    if (bytes.byteLength > this.memoryLimit) return;
+    this.evict(identity);
+    while (this.memoryUsed + bytes.byteLength > this.memoryLimit && this.verified.size) {
+      this.evict(this.verified.keys().next().value!);
+    }
+    this.verified.set(identity, bytes);
+    this.memoryUsed += bytes.byteLength;
+  }
   private readonly bypassHttpCache = new Set<string>();
   private readonly transfers = new Map<string, { received: number; total: number }>();
+  private receivedBytes = 0;
+  private totalBytes = 0;
   private readonly listeners = new Set<(progress: DownloadProgress) => void>();
   private readonly cancellations = new Set<() => void>();
   private destroyed = false;
   private readonly records: Readonly<Record<string, DeliveryRecord>>;
   private readonly cacheFactory: () => Promise<ByteCache | null>;
   private cachePromise?: Promise<ByteCache | null>;
-  private lastProgress?: DownloadProgress;
   readonly diagnostics = { networkFiles: 0, persistentHits: 0, memoryHits: 0, corruptCache: 0, cacheErrors: 0 };
 
   constructor(onProgress?: (progress: DownloadProgress) => void, options: AssetDownloadOptions = {}) {
     if (onProgress) this.listeners.add(onProgress);
+    this.memoryLimit = Math.max(0, options.memoryBytes ?? 24 * 1024 * 1024);
     this.records = options.records ?? deliveryFormat.records();
     this.cacheFactory = options.cache ?? (async () => {
       try { return globalThis.caches ? await caches.open('opf-delivery-v1') : null; }
@@ -65,8 +96,15 @@ export class AssetDownloads {
   }
 
   observe(listener: (progress: DownloadProgress) => void): () => void {
+    if (!this.listeners.size) {
+      // A new loading screen owns a new total. Keep only work still in flight.
+      this.completed = this.receivedBytes = this.totalBytes = 0;
+      for (const transfer of this.transfers.values()) {
+        this.receivedBytes += transfer.received;
+        this.totalBytes += transfer.total;
+      }
+    }
     this.listeners.add(listener);
-    if (this.lastProgress) listener(this.lastProgress);
     return () => this.listeners.delete(listener);
   }
 
@@ -78,6 +116,7 @@ export class AssetDownloads {
     for (const queued of this.queue.splice(0)) queued.reject(new AssetDownloadError('unavailable', queued.identity, '游戏已退出，停止资源下载'));
     this.listeners.clear();
     this.verified.clear();
+    this.memoryUsed = 0;
     this.bypassHttpCache.clear();
   }
 
@@ -85,27 +124,47 @@ export class AssetDownloads {
     if (this.destroyed) throw new AssetDownloadError('unavailable', url, '游戏已退出，停止资源下载');
   }
 
+  private async cacheOperation<T>(run: () => Promise<T>): Promise<T | null> {
+    if (this.destroyed) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancel!: () => void;
+    const deadline = new Promise<null>(resolve => {
+      cancel = () => resolve(null);
+      this.cancellations.add(cancel);
+      timer = setTimeout(() => { this.diagnostics.cacheErrors++; cancel(); }, CACHE_TIMEOUT);
+    });
+    try { return await Promise.race([run(), deadline]); }
+    catch { this.diagnostics.cacheErrors++; return null; }
+    finally { clearTimeout(timer); this.cancellations.delete(cancel); }
+  }
+
   async invalidate(url: string): Promise<void> {
     const record = this.records[url];
     if (!record) return;
     const identity = `${record.file}:${record.sha256}`;
-    this.verified.delete(identity);
+    this.evict(identity);
     this.bypassHttpCache.add(identity);
-    try {
-      const cache = await this.cachePromise;
-      if (cache) await cache.delete(new URL(record.file, globalThis.location?.href ?? 'http://localhost/').href);
-    } catch { this.diagnostics.cacheErrors++; }
+    const cache = await this.cachePromise;
+    if (cache) await this.cacheOperation(() => cache.delete(new URL(record.file, globalThis.location?.href ?? 'http://localhost/').href));
   }
 
   private progress(url: string, retry = false): void {
-    const bytes = [...this.transfers.values()];
+    if (!this.listeners.size) return;
     const progress: DownloadProgress = { completed: this.completed, url, retry };
-    if (bytes.length) {
-      progress.receivedBytes = bytes.reduce((sum, entry) => sum + entry.received, 0);
-      progress.totalBytes = bytes.reduce((sum, entry) => sum + entry.total, 0);
+    if (this.totalBytes) {
+      progress.receivedBytes = this.receivedBytes;
+      progress.totalBytes = this.totalBytes;
     }
-    this.lastProgress = progress;
     for (const listener of this.listeners) listener(progress);
+  }
+
+  /** Preloading needs only verified cache residency, never a decoded response or bank copy. */
+  async warm(url: string, priority: DownloadPriority): Promise<void> {
+    this.checkActive(url);
+    const record = this.records[url];
+    if (!record) throw new AssetDownloadError('invalid', url, '发布文件未登记');
+    this.validateRecord(url, record);
+    await this.readVerified(url, record, priority);
   }
 
   async read<T>(url: string, consume: (response: Response) => Promise<T>, priority: DownloadPriority = 'critical'): Promise<T> {
@@ -115,7 +174,7 @@ export class AssetDownloads {
     this.validateRecord(url, record);
     const bytes = await this.readVerified(url, record, priority);
     this.checkActive(url);
-    const selected = record.slice ? bytes.slice(record.slice.offset, record.slice.offset + record.slice.length) : bytes;
+    const selected = record.slice ? new Uint8Array(bytes, record.slice.offset, record.slice.length) : bytes;
     try { return await consume(new Response(selected, { headers: { 'content-type': record.contentType } })); }
     catch (error) {
       if (error instanceof SyntaxError) throw new AssetDownloadError('invalid', url, '配置不是有效 JSON');
@@ -142,77 +201,89 @@ export class AssetDownloads {
   private readVerified(url: string, record: DeliveryRecord, priority: DownloadPriority): Promise<ArrayBuffer> {
     const identity = `${record.file}:${record.sha256}`;
     const ready = this.verified.get(identity);
-    if (ready) { this.diagnostics.memoryHits++; return Promise.resolve(ready); }
+    if (ready) { this.remember(identity, ready); this.diagnostics.memoryHits++; return Promise.resolve(ready); }
     const pending = this.pending.get(identity);
     if (pending) {
       if (priority === 'critical') this.promote(identity);
       return pending;
     }
     this.requestedPriorities.set(identity, priority);
-    this.transfers.set(identity, { received: 0, total: record.bytes });
+    const transfer = { received: 0, total: record.bytes };
+    this.transfers.set(identity, transfer);
+    this.totalBytes += record.bytes;
+    const received = (size: number) => {
+      this.receivedBytes += size - transfer.received;
+      transfer.received = size;
+    };
     const promise = (async () => {
-      const cache = await (this.cachePromise ??= this.cacheFactory().catch(() => { this.diagnostics.cacheErrors++; return null; }));
+      const cache = await (this.cachePromise ??= this.cacheOperation(this.cacheFactory));
+      this.checkActive(url);
       const key = new URL(record.file, globalThis.location?.href ?? 'http://localhost/').href;
-      if (cache) {
-        try {
+      if (cache && !this.bypassHttpCache.has(identity)) {
+        const stored = await this.cacheOperation(async () => {
           const hit = await cache.match(key);
-          if (hit) {
-            const bytes = await hit.arrayBuffer();
-            if (await this.verify(bytes, record)) {
-              this.diagnostics.persistentHits++;
-              this.transfers.get(identity)!.received = record.bytes;
-              this.progress(url);
-              return bytes;
-            }
-            this.diagnostics.corruptCache++;
-            this.bypassHttpCache.add(identity);
-            await cache.delete(key);
+          return hit?.arrayBuffer();
+        });
+        this.checkActive(url);
+        if (stored) {
+          if (await this.verify(stored, record)) {
+            this.diagnostics.persistentHits++;
+            received(record.bytes);
+            this.progress(url);
+            return stored;
           }
-        } catch { this.diagnostics.cacheErrors++; }
+          this.diagnostics.corruptCache++;
+          this.bypassHttpCache.add(identity);
+          await this.cacheOperation(() => cache.delete(key));
+          this.checkActive(url);
+        }
       }
-      const bytes = await this.readNetwork(record.file, async response => {
-        const transfer = this.transfers.get(identity)!;
-        transfer.received = 0;
+      const bytes = await this.readNetwork(record.file, async (response, signal) => {
+        received(0);
         let bytes: ArrayBuffer;
         if (response.body?.getReader) {
           const reader = response.body.getReader();
-          const chunks: Uint8Array[] = [];
+          const buffer = new Uint8Array(record.bytes);
           try {
             for (;;) {
               const { value, done } = await reader.read();
+              signal.throwIfAborted();
               if (done) break;
-              transfer.received += value.byteLength;
-              if (transfer.received > record.bytes) {
-                await reader.cancel();
+              const end = transfer.received + value.byteLength;
+              if (end > record.bytes) {
+                void reader.cancel().catch(() => undefined);
                 throw new AssetDownloadError('integrity', url, '资源长度超过发布清单');
               }
-              chunks.push(value);
+              buffer.set(value, transfer.received);
+              received(end);
               this.progress(url);
             }
           } finally { reader.releaseLock(); }
-          const joined = new Uint8Array(transfer.received);
-          let offset = 0;
-          for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.byteLength; }
-          bytes = joined.buffer;
+          if (transfer.received !== record.bytes) throw new AssetDownloadError('integrity', url, '资源长度不足，请重新载入');
+          bytes = buffer.buffer;
         } else bytes = await response.arrayBuffer();
         if (!await this.verify(bytes, record)) throw new AssetDownloadError('integrity', url, '资源内容校验失败，请重试或更新页面');
-        transfer.received = bytes.byteLength;
+        signal.throwIfAborted();
+        received(bytes.byteLength);
         return bytes;
       }, priority, identity, this.bypassHttpCache.has(identity) ? 'reload' : 'default',
       url.endsWith('/runtime.json') ? 0 : url.endsWith('.json') ? 1 : record.contentType.startsWith('image/') ? 2 : 3,
       record.contentType.startsWith('image/') ? record.bytes : 0);
       this.diagnostics.networkFiles++;
       if (cache) {
-        try { await cache.put(key, new Response(bytes, { headers: { 'content-type': record.slice ? 'application/octet-stream' : record.contentType } })); }
-        catch { this.diagnostics.cacheErrors++; }
+        void this.cacheOperation(() => cache.put(key, new Response(bytes, {
+          headers: { 'content-type': record.slice ? 'application/octet-stream' : record.contentType },
+        })));
       }
       return bytes;
-    })().then(bytes => { this.checkActive(url); this.bypassHttpCache.delete(identity); this.verified.set(identity, bytes); return bytes; })
+    })().then(bytes => { this.checkActive(url); this.bypassHttpCache.delete(identity); this.remember(identity, bytes); return bytes; })
       .catch(error => {
+        this.totalBytes -= record.bytes;
+        received(0);
         if (error instanceof AssetDownloadError && error.code === 'integrity') this.bypassHttpCache.add(identity);
         throw error;
       })
-      .finally(() => { this.pending.delete(identity); this.requestedPriorities.delete(identity); });
+      .finally(() => { this.transfers.delete(identity); this.pending.delete(identity); this.requestedPriorities.delete(identity); });
     this.pending.set(identity, promise);
     return promise;
   }
@@ -237,7 +308,7 @@ export class AssetDownloads {
     }
   }
 
-  private async readNetwork<T>(url: string, consume: (response: Response) => Promise<T>, priority: DownloadPriority, identity: string, cacheMode: RequestCache = 'no-cache', kind = 3, imageBytes = 0): Promise<T> {
+  private async readNetwork<T>(url: string, consume: (response: Response, signal: AbortSignal) => Promise<T>, priority: DownloadPriority, identity: string, cacheMode: RequestCache = 'no-cache', kind = 3, imageBytes = 0): Promise<T> {
     await new Promise<void>((resolve, reject) => {
       this.queue.push({ identity, priority: this.requestedPriorities.get(identity) ?? priority, sequence: this.sequence++, kind, imageBytes, resolve, reject });
       this.pump();
@@ -272,7 +343,8 @@ export class AssetDownloads {
             if (response.headers.get('content-type')?.includes('text/html')) {
               throw new AssetDownloadError('unavailable', url, '资源未找到，服务器返回了网页');
             }
-            return consume(response);
+            controller.signal.throwIfAborted();
+            return consume(response, controller.signal);
           };
           const value = await Promise.race([request(), timeout, cancelled]);
           this.checkActive(url);
@@ -314,11 +386,15 @@ export async function warmFightDownloads(downloads: AssetDownloads, characterIds
     const record = records[url];
     if (record && !unique.has(record.file)) unique.set(record.file, url);
   }
+  for (const id of characterIds) {
+    const file = contactPage(id)?.file;
+    if (file && records[file]) unique.set(file, file);
+  }
   // Resolve page geometry before large transfers occupy every slot. Start the
   // largest images early so their decode can overlap the remaining small files.
   const rank = (url: string): number => url.endsWith('/runtime.json') ? 0
     : url.endsWith('.json') ? 1 : records[url]?.contentType.startsWith('image/') ? 2 : 3;
   const ordered = [...unique.values()].sort((a, b) => rank(a) - rank(b)
     || (rank(a) === 2 ? records[b]!.bytes - records[a]!.bytes : 0));
-  await Promise.all(ordered.map(url => downloads.read(url, response => response.arrayBuffer(), characterIds.length ? 'critical' : 'background')));
+  await Promise.all(ordered.map(url => downloads.warm(url, characterIds.length ? 'critical' : 'background')));
 }

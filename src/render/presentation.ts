@@ -1,4 +1,5 @@
 import uiArtManifest from './anime/uiArtManifest.json';
+import { CREW_EDITION, CREW_PLAYABLE } from '../characters/crewEdition';
 import { releasedPcRosterIds } from '../characters/rosterAvailability1004';
 
 export type ArtStyle = 'legacy' | 'anime';
@@ -21,6 +22,7 @@ export const PRESENTATION_VERSION = import.meta.env.DEV && typeof window !== 'un
 type ReleaseArt = Readonly<Record<string, { image?: string; enabled?: boolean; pcRosterAccepted?: boolean }>>;
 /** Count the same explicitly accepted roster used by production registration. */
 export function releaseRosterVersion(records: ReleaseArt = uiArtManifest.characters): string {
+  if (CREW_EDITION) return `海贼王 · ${CREW_PLAYABLE.length} 人参战`;
   const base = ['luffy', 'akainu', 'labubu', 'twinkle'];
   const ids = [...base.filter(id => records[id] && records[id]!.enabled !== false), ...releasedPcRosterIds(records)];
   if (ids.length === 6 && [...base, 'aokiji', 'shanks'].every(id => ids.includes(id))) return '六人联动 · 1017';
@@ -44,6 +46,7 @@ export function resolvePresentation(data: PresentationData = {}, previous: Prese
 }
 
 export function presentationFromQuery(query: URLSearchParams): PresentationProfile {
+  if (CREW_EDITION) return { art: 'anime', quality: query.get('quality') === 'performance' ? 'performance' : 'high', scope: 'full' };
   const art = query.get('art') === 'anime' ? 'anime' : 'legacy';
   return resolvePresentation({
     art,

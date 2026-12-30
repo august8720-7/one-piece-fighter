@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { portAssets } from './portAssets.mjs';
 import { stageAudioAllowed1020, assertStageDelivery1020 } from './nonvoicePolicy1020.mjs';
 import { loadProceduralFxReceipts1021, assertProceduralFxChoice1021, assertProceduralFxSnapshot1021 } from './proceduralFxBridge1021.mjs';
 
@@ -45,13 +46,23 @@ const safePath = (base, relative) => {
   return resolved;
 };
 const runtimeFile = /^(index\.html|delivery-build\.json|\.nojekyll|\.gitattributes|assets\/[a-zA-Z0-9_./-]+\.(js|css|json|png|webp|avif|bin|ogg|wav|mp3|txt))$/;
+// Only the two verified snapshots moved with the media directory. Keep the receipts immutable.
+const movedSnapshots = {
+  v1: ['roster-0929/six-game1014/baseline/20261017-151345-frozen-v1', '341729e8478612c263a6ac59662a32314b4c70ac971e90ba33024231a32aff0f'],
+  v2: ['baseline/v2', 'cceb8c0d04703e4637469f2d5b82d708c436635ae2bf8a4843e4472117aef9ca'],
+};
 const loadFrozen = (flag, mount, allowNestedV1 = false) => {
   const snapshotIndex = process.argv.indexOf(flag);
   if (snapshotIndex < 0) return;
   if (!process.argv[snapshotIndex + 1]) throw new Error(`Missing ${flag} snapshot`);
   const snapshotRoot = path.resolve(process.argv[snapshotIndex + 1]);
-  const verified = readJson(snapshotRoot + '-verified.json');
-  if (!verified.verified || path.resolve(verified.destination) !== snapshotRoot || !Array.isArray(verified.files)) throw new Error(`Unverified ${mount} snapshot`);
+  const receipt = readFileSync(snapshotRoot + '-verified.json');
+  const verified = JSON.parse(receipt.toString('utf8'));
+  const [suffix, checksum] = movedSnapshots[mount];
+  const moved = snapshotRoot === path.resolve(root, '../one-piece-fighter-crossover-0922', suffix)
+    && hash(receipt) === checksum && path.resolve(verified.destination) === path.resolve('D:/one-piece-fighter-crossover-0922', suffix);
+  if (verified.verified !== true || (!moved && path.resolve(verified.destination) !== snapshotRoot) ||
+      !Array.isArray(verified.files) || !verified.files.length) throw new Error(`Unverified ${mount} snapshot`);
   const seen = new Set();
   for (const entry of verified.files) {
     if (!entry || typeof entry.file !== 'string' || seen.has(entry.file)) throw new Error(`Invalid ${mount} snapshot inventory`);
@@ -95,6 +106,8 @@ const deliveryBuild = existsSync(path.join(source, 'delivery-build.json')) ? rea
 const delivery = readJson(path.join(root, 'src/render/deliveryManifest.json'));
 assertStageDelivery1020(delivery.records);
 const characterIds = Object.keys(ui.characters ?? {});
+const portArt = portAssets(source, [...files].filter(file => file.endsWith('.js')), characterIds.includes('sanji'));
+for (const item of portArt) add(item.file);
 if (!characterIds.length) throw new Error('No declared runtime characters');
 const deliveryUrls = Object.keys(delivery.records);
 const physicalDeliveryRecords = Object.entries(delivery.records).flatMap(([logical, record]) => {
@@ -197,6 +210,8 @@ add('assets/audio/music/CREDITS.txt');
 
 const manifest = [...files, ...rollbackFiles.keys()].sort().map(file => {
   const data = readFileSync(rollbackFiles.get(file) ?? safePath(source, file));
+  const art = portArt.find(entry => entry.file === file);
+  if (art && hash(data) !== art.sha256) throw new Error('Port art changed before copy: ' + file);
   if (data.length > 100 * 1024 * 1024) throw new Error(`GitHub file limit: ${file}`);
   return { file, bytes: data.length, sha256: hash(data) };
 });

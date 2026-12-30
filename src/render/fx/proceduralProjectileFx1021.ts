@@ -1,12 +1,14 @@
 import type Phaser from 'phaser';
+import { CREW_SHOTS, castByKind, drawCrewShot, type CrewMaterial } from './crewMaterials';
 import type { MoveData } from '@core/index';
 import { exposureIndex, type AnimeRuntimeManifest, type AttachmentPoint } from '../animations';
 
 export interface ProceduralProjectileStyle {
-  characterId: string; moveId: string; kind: string; material: 'slash' | 'beam';
+  characterId: string; moveId: string; kind: string; material: 'slash' | 'beam' | CrewMaterial;
   color: number; core: number;
 }
 export const PROCEDURAL_PROJECTILES1021: Readonly<Record<string, ProceduralProjectileStyle>> = {
+  ...castByKind,
   zoro_pound_slash: { characterId: 'zoro', moveId: 'sp_pound_slash', kind: 'zoro_pound_slash', material: 'slash', color: 0x70e59b, core: 0xeafff1 },
   zoro_great_pound_slash: { characterId: 'zoro', moveId: 'sp_great_pound_slash', kind: 'zoro_great_pound_slash', material: 'slash', color: 0x8af2ba, core: 0xf4fff8 },
   kizaru_finger_beam: { characterId: 'kizaru', moveId: 'sp_finger_beam', kind: 'kizaru_finger_beam', material: 'beam', color: 0xffdf63, core: 0xfffbe4 },
@@ -17,6 +19,7 @@ export const PROJECTILE_EMITTER_SOCKET1021 = 'projectile_emit';
 export const PROJECTILE_EMITTER_TICKS1021 = 3;
 export const proceduralProjectileStyle1021 = (kind: string): ProceduralProjectileStyle | undefined => PROCEDURAL_PROJECTILES1021[kind];
 export const proceduralMoveStyle1021 = (characterId: string, moveId: string): ProceduralProjectileStyle | undefined =>
+  CREW_SHOTS.find(s => s.characterId === characterId && s.moveId === moveId) ??
   Object.values(PROCEDURAL_PROJECTILES1021).find(style => style.characterId === characterId && style.moveId === moveId);
 
 /** Null means the move does not belong to this small explicit procedural contract. */
@@ -65,6 +68,10 @@ export function drawProceduralProjectile1021(graphics: Phaser.GameObjects.Graphi
   pose: ProceduralProjectilePose, age: number, alpha = 1): void {
   const { x, y, width, height } = pose;
   if (![x, y, width, height, age, alpha].every(Number.isFinite) || width <= 0 || height <= 0 || alpha <= 0) return;
+  if (style.material !== 'beam' && style.material !== 'slash') {
+    drawCrewShot(graphics, style, pose, age, alpha);
+    return;
+  }
   const facing = pose.facing < 0 ? -1 : 1;
   const accent = pose.reflected ? 0x89dfff : style.color;
   if (style.material === 'beam') {

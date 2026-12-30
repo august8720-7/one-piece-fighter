@@ -1,15 +1,23 @@
 import type Phaser from 'phaser';
-import { MAX_METER, METER_STOCK, SKILL_BUTTONS, type FightSim, type ControlModes, type PlayerIndex, type InputFrame } from '@core/index';
+import { moveTitle } from '../../characters/crewEdition';
+import { MAX_METER, METER_STOCK, SKILL_BUTTONS, type FightSim, type ControlModes, type PlayerIndex, type InputFrame, type MoveData, type SkillReason } from '@core/index';
 import { keyLabel, type Action, type KeyConfig } from '@input/keymap';
+import { PAD_HINTS } from '@input/gamepad';
 import { SCREEN_H, SCREEN_W, font, ui } from '../screen';
 import { UI } from '../ui/MenuList';
-import { fightHint } from './fightHint';
+import { fightHint, iceSaberReady } from './fightHint';
 
-export const SKILL_REASON: Record<string, string> = {
-  ready: '可用', meter: '气不足', air: '空地条件不符', recovery: '硬直中',
-  cancel: '尚不可取消', phase: '等待开战', missing: '技能未配置',
-  form: '当前形态不可用', fatigue: '五档疲劳中',
+const SKILL_REASON: Record<SkillReason, string> = {
+  ready: '可用', meter: '气不足', air: '落地后再试', recovery: '等动作结束再出招',
+  cancel: '这时还不能接招', phase: '等待开战', missing: '技能未配置',
+  form: '当前形态不可用', fatigue: '等疲劳结束',
 };
+
+export function skillReason(reason: SkillReason, move?: MoveData | null): string {
+  if (reason === 'meter' && move?.meterCost) return `需要 ${move.meterCost / METER_STOCK} 格气`;
+  if (reason === 'air' && move?.input.stance === 'air') return '跳起再试';
+  return SKILL_REASON[reason];
+}
 
 function setTextIfChanged(target: Phaser.GameObjects.Text | null, value: string): void {
   if (target && target.text !== value) target.setText(value);
@@ -26,14 +34,17 @@ interface SkillCell {
 /** Each pointer press produces a single ordinary input for the next tick, even at low frame rates. */
 export class SkillClicks {
   private readonly pending: [number, number] = [0, 0];
+  private held = 0;
   press(side: PlayerIndex, slot: number): void { this.pending[side] = SKILL_BUTTONS[slot] ?? 0; }
-  clear(): void { this.pending[0] = this.pending[1] = 0; }
+  hold(bits: number): void { this.held = bits; this.pending[0] |= bits; }
+  release(): void { this.held = 0; }
+  clear(): void { this.release(); this.pending[0] = this.pending[1] = 0; }
   take(raw: InputFrame): InputFrame {
     const [a, b] = this.pending;
-    if (!a && !b) return raw;
-    this.clear();
+    if (!a && !b && !this.held) return raw;
+    this.pending[0] = this.pending[1] = 0;
     return {
-      p1: raw.p1 | a, p2: raw.p2 | b,
+      p1: raw.p1 | a | this.held, p2: raw.p2 | b,
       repressed: [(raw.repressed?.[0] ?? 0) | a, (raw.repressed?.[1] ?? 0) | b],
     };
   }
@@ -47,12 +58,16 @@ function paint(text: Phaser.GameObjects.Text, color: string): void {
 export class SkillBar {
   private readonly cells: [SkillCell[], SkillCell[]] = [[], []];
   private readonly meters: (Phaser.GameObjects.Graphics | undefined)[] = [];
+  private readonly paintedMeters: [number, number] = [-1, -1];
   private readonly headers: (Phaser.GameObjects.Text | undefined)[] = [];
   private readonly feedback: (Phaser.GameObjects.Text | undefined)[] = [];
   private readonly basic?: Phaser.GameObjects.Text;
   private readonly advice?: Phaser.GameObjects.Text;
   private readonly panel: (Phaser.GameObjects.Text | Phaser.GameObjects.Rectangle | Phaser.GameObjects.Graphics)[] = [];
   private visible = true;
+  private highlighted = 0;
+
+  highlight(bits: number): void { this.highlighted = bits; }
 
   constructor(scene: Phaser.Scene, private readonly modes: ControlModes,
     onSkill: (side: PlayerIndex, slot: number) => void, solo: boolean, openList: () => void) {
@@ -87,72 +102,85 @@ export class SkillBar {
     }
     if (solo && modes[0] === 'simple') {
       this.advice = text(SCREEN_W * 0.75, SCREEN_H - ui(68), 12, '#ffda71', true).setOrigin(0.5);
-      this.basic = text(SCREEN_W * 0.75, SCREEN_H - ui(22), 12, '#cee2ed').setOrigin(0.5);
+      this.basic = text(SCREEN_W * 0.75, SCREEN_H - ui(29), 12, '#cee2ed').setOrigin(0.5);
       this.panel.push(this.basic, this.advice);
     }
   }
 
-  setExpanded(value: boolean): void {
-    if (this.visible === value) return;
+  setExpanded(value: boolean, mouse = false): void {
     this.visible = value;
     for (const node of this.panel) node.setVisible(value);
+    this.basic?.setVisible(value && !mouse);
     if (!value) for (const row of this.cells) for (const cell of row) cell.hovering = false;
   }
 
-  draw(sim: FightSim, keys: KeyConfig, coached = false): void {
+  draw(sim: FightSim, keys: KeyConfig, coached = false, mouse = false): void {
     if (!this.visible) return;
     const world = sim.state;
     if (this.basic) {
       const bind = keys.p1;
       const back = world.fighters[0].facing === 1 ? bind.Left : bind.Right;
       const movement = [bind.Left, bind.Right].map(keyLabel).join('/');
-      const tip = `${movement} 移动    ${keyLabel(bind.Up)} 跳    按住 ${keyLabel(back)} 防守    ${keyLabel(bind.Roll)} 翻滚    Esc 暂停`;
+      const tip = `${movement} 移动   ${keyLabel(bind.Up)} 跳   ${keyLabel(back)} 防   ${keyLabel(bind.Roll)} 翻滚   ${keyLabel(bind.A)}/${keyLabel(bind.B)} 轻击   ${keyLabel(bind.C)}/${keyLabel(bind.D)} 重击   ${bind === PAD_HINTS ? '菜单键' : 'Esc'} 暂停`;
       setTextIfChanged(this.basic, tip);
       this.basic.setScale(Math.min(1, ui(452) / this.basic.width));
       const strikes = `${keyLabel(bind.A)} / ${keyLabel(bind.B)} 轻击    ${keyLabel(bind.C)} / ${keyLabel(bind.D)} 重击`;
       if (this.advice) {
-        setTextIfChanged(this.advice, coached ? strikes : fightHint(sim, bind));
+        const mouseTip = `按住 ${world.fighters[0].facing === 1 ? '←' : '→'} 防御    双击前进跑近    点击招式出招`;
+        const frozen=world.fighters.some(f=>f.iceTime);
+        const tip=frozen && mouse && iceSaberReady(sim,0)?'冰冻命中    现在点击冰军刀破冰'
+          : !frozen && mouse?mouseTip:!frozen && coached?strikes:fightHint(sim,bind);
+        setTextIfChanged(this.advice,tip);
         this.advice.setScale(Math.min(1, ui(452) / Math.max(1, this.advice.width)));
       }
     }
     for (const player of [0, 1] as const) {
       if (this.modes[player] !== 'simple') continue;
-      const fighter = world.fighters[player], moves = sim.effectiveMoves(fighter);
+      const fighter = world.fighters[player];
+      const shatter=iceSaberReady(sim,player);
       const latest = sim.skillFeedback[player];
       const age = latest ? world.frame - latest.frame : Infinity;
-      let hint = '点击或按键出招    F11 招式表';
+      let hint = keys[player === 0 ? 'p1' : 'p2'] === PAD_HINTS && !mouse
+        ? '按住 RT 配合按键出招' : '点击或按键出招    F11 招式表';
       this.cells[player].forEach((cell, slot) => {
         const state = sim.skillAvailability(player, slot);
-        const move = moves.find(item => item.id === state.moveId);
+        const move = sim.skillMove(fighter, slot);
         const code = keys[player === 0 ? 'p1' : 'p2'][`Skill${slot + 1}` as Action];
         const cost = (move?.meterCost ?? 0) / METER_STOCK;
-        const name = move?.name ?? '未配置';
+        const name = move ? moveTitle(move) : '未配置';
         const active = !!move && fighter.moveId === move.id && (fighter.state === 'attack' || fighter.state === 'throw');
         const pressed = latest?.slot === slot && age < 15;
-        const color = active ? 0x006a69 : pressed ? 0x754234 : cell.hovering ? 0x34566c : state.available ? 0x20394b : 0x122433;
+        const target = player === 0 && this.highlighted === SKILL_BUTTONS[slot];
+        const next=shatter && slot===1;
+        const color = next ? 0x096797 : active ? 0x006a69 : pressed ? 0x754234 : target ? 0x735025 : cell.hovering ? 0x34566c : state.available ? 0x20394b : 0x122433;
         if (cell.background.fillColor !== color) cell.background.setFillStyle(color);
         setTextIfChanged(cell.key, code ? keyLabel(code) : '—');
-        setTextIfChanged(cell.price, cost ? `${cost}气` : '');
+        setTextIfChanged(cell.price, next ? '破冰' : cost ? `${cost}气` : '');
+        paint(cell.price, next ? '#d9ffff' : UI.dim);
         setTextIfChanged(cell.name, name);
         const inset = Math.max(ui(25), cell.key.width + ui(11));
         cell.name.setX(cell.background.x + inset);
         cell.name.setScale(Math.min(1, (ui(143) - inset - cell.price.width) / Math.max(1, cell.name.width)));
-        paint(cell.key, state.available || active ? '#ffda71' : '#a2b7c4');
-        paint(cell.name, active || state.available ? '#f3f6fa' : '#97acba');
-        if (latest?.slot === slot && age < 75) hint = `${name}    ${latest.reason === 'ready' ? '已出招' : SKILL_REASON[latest.reason]}`;
-        if (cell.hovering && age >= 75) hint = `${name}    ${SKILL_REASON[state.reason]}`;
+        paint(cell.key, target || state.available || active ? '#ffda71' : '#c6d7df');
+        paint(cell.name, active || state.available ? '#f3f6fa' : '#b1c6d3');
+        if (latest?.slot === slot && age < 75) hint = `${name}    ${latest.reason === 'ready' ? '已出招' : skillReason(latest.reason, move)}`;
+        if (cell.hovering && age >= 75) hint = `${name}    ${skillReason(state.reason, move)}`;
       });
       const meter = fighter.meter;
-      const left = player * SCREEN_W / 2 + ui(100);
-      const bar = this.meters[player]!.clear();
-      for (let n = 0; n < MAX_METER / METER_STOCK; n++) {
-        const x = left + ui(n * 44), y = SCREEN_H - ui(74);
-        const fill = Math.min(1, Math.max(0, meter / METER_STOCK - n));
-        bar.fillStyle(0x284152).fillRect(x, y, ui(41), ui(6));
-        if (fill) bar.fillStyle(fill === 1 ? 0xffcd55 : 0x67d6e7).fillRect(x, y, ui(41) * fill, ui(6));
+      if (meter !== this.paintedMeters[player]) {
+        this.paintedMeters[player] = meter;
+        const left = player * SCREEN_W / 2 + ui(100);
+        const bar = this.meters[player]!.clear();
+        for (let n = 0; n < MAX_METER / METER_STOCK; n++) {
+          const x = left + ui(n * 44), y = SCREEN_H - ui(74);
+          const fill = Math.min(1, Math.max(0, meter / METER_STOCK - n));
+          bar.fillStyle(0x284152).fillRect(x, y, ui(41), ui(6));
+          if (fill) bar.fillStyle(fill === 1 ? 0xffcd55 : 0x67d6e7).fillRect(x, y, ui(41) * fill, ui(6));
+        }
+        setTextIfChanged(this.headers[player]!, `P${player + 1}  气 ${(meter / METER_STOCK).toFixed(2)}`);
       }
-      setTextIfChanged(this.headers[player]!, `P${player + 1}  气 ${(meter / METER_STOCK).toFixed(2)}`);
-      setTextIfChanged(this.feedback[player]!, hint);
+      setTextIfChanged(this.feedback[player]!, shatter?'已冻住    接冰军刀':hint);
+      this.feedback[player]!.setScale(Math.min(1, ui(214) / Math.max(1, this.feedback[player]!.width)));
     }
   }
 }

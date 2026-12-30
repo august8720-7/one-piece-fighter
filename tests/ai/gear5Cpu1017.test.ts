@@ -1,12 +1,50 @@
 import { describe, expect, it } from 'vitest';
 import { Btn, FightSim, px } from '../../src/core';
 import { luffyDef, akainuDef, characterAi } from '../../src/characters';
-import { Cpu } from '../../src/ai/cpu';
+import { Cpu, projectileThreat } from '../../src/ai/cpu';
+import { twinkleDef } from '../../src/characters/twinkle/def';
 import { actionCanReach } from '../../src/ai/attackRange';
-import type { AiProfile } from '../../src/ai/types';
+import { DIFFICULTY, type AiProfile } from '../../src/ai/types';
 
 const wait = [{ weight: 1, action: { kind: 'wait' as const, frames: 1 } }];
 const passive: AiProfile = { closeRange: 50, midRange: 160, close: wait, mid: wait, far: wait, antiAir: [], projectileAnswer: [], okizeme: [], followups: [] };
+it('垂直落星真正接近后才防守，不对远处落点原地格挡', () => {
+  const sim = new FightSim({ p1: luffyDef, p2: twinkleDef, introFrames: 0, roundTime: -1, controlModes: ['simple', 'simple'] });
+  const [me, other] = sim.state.fighters;
+  me.x = 0; other.x = px(92);
+  sim.step({ p1: 0, p2: Btn.Skill4 });
+  for (let f = 0; f < 30 && !sim.state.projectiles.length; f++) sim.step({ p1: 0, p2: 0 });
+  const star = sim.state.projectiles[0]!;
+  expect(Math.abs(star.vx)).toBe(0);
+  expect(projectileThreat(star, me, 220)).toBe(true);
+  expect(projectileThreat({ ...star, x: px(120) }, me, 220)).toBe(false);
+  const cpu = new Cpu(0, passive, 'hard', 1);
+  const sequence = run(sim, cpu, 10);
+  expect(sequence.findIndex(bits => bits & Btn.Left)).toBe(DIFFICULTY.hard.reaction);
+  expect(sim.hits.some(h => h.kind === 'block' && h.projectile)).toBe(true);
+});
+
+it('困难电脑被抓后要等满本档反应帧，再在有效期内拆投', () => {
+  const sim = make();
+  sim.state.fighters[0].x = 0; sim.state.fighters[1].x = px(40);
+  sim.step({ p1: 0, p2: Btn.Left | Btn.C });
+  expect(sim.state.fighters[0].state).toBe('thrown');
+  const delay = DIFFICULTY.hard.reaction;
+  expect(run(sim, new Cpu(0, passive, 'hard', 1), delay + 1)).toEqual([...Array(delay).fill(0), Btn.C]);
+  expect(sim.hits.some(h => h.kind === 'tech')).toBe(true);
+});
+
+it.each(['easy', 'normal'] as const)('拆投窗口比 %s 反应短，不提前到最后一帧拆投', difficulty => {
+  for (let seed = 1; seed <= 32; seed++) {
+    const sim = make();
+    sim.state.fighters[0].x = 0; sim.state.fighters[1].x = px(40);
+    sim.step({ p1: 0, p2: Btn.Left | Btn.C });
+    expect(sim.state.fighters[0].state).toBe('thrown');
+    expect(run(sim, new Cpu(0, passive, difficulty, seed), 9)).toEqual(Array(9).fill(0));
+    expect(sim.state.fighters[0].state).toBe('thrown');
+  }
+});
+
 function make(enabled = true) {
   const sim = new FightSim({ p1: luffyDef, p2: akainuDef, introFrames: 0, roundTime: -1, gear5Enabled: [enabled, false] });
   const [player, opponent] = sim.state.fighters;

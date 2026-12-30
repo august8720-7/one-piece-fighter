@@ -29,11 +29,51 @@ async function verifiedSnapshot(root: string, files: Record<string, string>): Pr
   await writeFile(`${root}-verified.json`, JSON.stringify({ verified: true, destination: root, files: inventory }));
 }
 
+describe('port release inventory', () => {
+  it('collects only the seven verified background images and rejects a single changed byte', async () => {
+    const f = await packageFixture();
+    const ids = ['harbor-dusk-1213', 'jetty', 'belfry', 'maple', 'aurora', 'forge', 'tempest'];
+    const files = ids.map(id => `assets/${id}-test.webp`);
+    const code = files.map(name => `new URL("${name.slice(7)}", import.meta.url);`).join('\n');
+    await write(f.source, 'assets/app.js', code);
+    await write(f.source, 'assets/unlisted-test.webp', 'unapproved');
+    for (const [i, name] of files.entries()) {
+      await copyFile(resolve('assets-src', i ? 'arenas' : '.', ids[i] + '.webp'), resolve(f.source, name));
+    }
+    const args = [resolve(f.root, 'scripts/packagePages.mjs'), f.source, f.output];
+    const { stdout } = await run(process.execPath, args);
+    const { release } = JSON.parse(stdout);
+    const inventory = JSON.parse(await readFile(resolve(release, 'package-report.json'), 'utf8'));
+    const shipped = inventory.files.map((file: { file: string }) => file.file);
+    expect(shipped).toEqual(expect.arrayContaining(files));
+    expect(shipped).not.toContain('assets/unlisted-test.webp');
+    const changed = resolve(f.source, 'assets/forge-test.webp');
+    const bytes = await readFile(changed);
+    bytes[100] = bytes[100]! ^ 1;
+    await writeFile(changed, bytes);
+    await expect(run(process.execPath, args)).rejects.toMatchObject({ stderr: expect.stringContaining('Changed port art') });
+    await write(f.source, 'assets/app.js', 'new URL("jetty-test.webp", import.meta.url)');
+    await expect(run(process.execPath, args)).rejects.toMatchObject({ stderr: expect.stringContaining('Missing or ambiguous port art') });
+  });
+
+  it('rejects a verified snapshot copied from an unrelated directory', async () => {
+    const f = await packageFixture();
+    const v1 = resolve(f.root, 'v1');
+    await verifiedSnapshot(v1, { 'index.html': 'kept' });
+    const file = v1 + '-verified.json';
+    const receipt = JSON.parse(await readFile(file, 'utf8'));
+    receipt.destination = resolve(f.root, 'unrelated');
+    await writeFile(file, JSON.stringify(receipt));
+    await expect(run(process.execPath, [resolve(f.root, 'scripts/packagePages.mjs'), f.source, f.output, '--v1', v1]))
+      .rejects.toMatchObject({ stderr: expect.stringContaining('Unverified v1 snapshot') });
+  });
+});
+
 async function packageFixture(delivered = true) {
   const root = await mkdtemp(resolve(tmpdir(), 'opf-crossover-package-'));
   await mkdir(resolve(root, 'scripts'));
   await copyFile(resolve('scripts/packagePages.mjs'), resolve(root, 'scripts/packagePages.mjs'));
-  for (const name of ['nonvoicePolicy1020.mjs', 'proceduralFxBridge1021.mjs']) {
+  for (const name of ['nonvoicePolicy1020.mjs', 'proceduralFxBridge1021.mjs', 'portAssets.mjs']) {
     await copyFile(resolve('scripts', name), resolve(root, 'scripts', name));
   }
   await write(root, 'src/audio/nonvoicePolicy1020.json', JSON.stringify({ retainedVoiceCharacterIds: ['hero'] }));

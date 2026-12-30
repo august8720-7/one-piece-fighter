@@ -219,6 +219,20 @@ describe('表现事件与图像边界', () => {
     expect(leadingEdge).toBeCloseTo(screen(facing === 1 ? box.x + box.w : box.x));
   });
 
+  it.each(['sp_daifunka', 'sp_daifunka_ren', 'sp_meteor', 'sp_meteor_rain', 'ult_meigou_end'])('蓄力跟随当前手部锚点，缺点时不在腰下点火 %s', moveId => {
+    const sim = make(), attacker = sim.state.fighters[1];
+    attacker.state = 'attack'; attacker.moveId = moveId; attacker.stateFrame = 1;
+    const { effects, images } = fixture();
+    for (const anchor of ['wrist', 'palm', 'fist_center', 'missing']) {
+      effects.begin();
+      effects.fighters(sim, screen, screen, () => true, (_, name) => name === anchor ? { x: 313, y: 171 } : null);
+      effects.finish(screen, screen);
+      const visible = images.filter(image => image.visible);
+      expect(visible).toHaveLength(anchor === 'missing' ? 0 : 1);
+      if (anchor !== 'missing') expect(visible[0]).toMatchObject({ x: 313, y: 171, frame: 'flame' });
+    }
+  });
+
   it('新人物已含能力主体时不重复盖拳头，真实接触和脱离道具仍可表现', () => {
     const sim = make(), attacker = sim.state.fighters[1];
     const move = akainuDef.moves.find(move => move.id === 'sp_daifunka')!;
@@ -231,7 +245,8 @@ describe('表现事件与图像边界', () => {
     effects.fighters(sim, screen, screen, player => player === 1);
     expect(effects.projectile(dog(), sim, screen, screen)).toBe(true);
     effects.finish(screen, screen);
-    expect(images.map(image => image.frame)).toEqual(['dog', 'eruption']);
+    expect(images.map(image => image.frame)).toEqual(['dog', 'flame']);
+    expect(images[1]).toMatchObject({ y: screen(px(-50)), originY: 0.5, alpha: 0.66 });
     expect(images.some(image => image.frame === 'magma_fist')).toBe(false);
   });
 
@@ -354,7 +369,7 @@ describe('表现事件与图像边界', () => {
     effects.projectileEnd({ id: 1, owner: 1, kind: 'dog', moveId: hit.moveId, frame: hit.frame, x: hit.x, y: hit.y, reason: kind });
     effects.begin(); effects.finish(screen, screen);
     expect(images).toHaveLength(1);
-    expect(images[0]!.frame).toBe(kind === 'block' ? 'rebound' : 'eruption');
+    expect(images[0]!.frame).toBe(kind === 'block' ? 'rebound' : 'flame');
   });
 
   it.each(['round_end', 'round_reset', 'position_reset'] as const)('%s只清除投射物，不制造落地爆炸', reason => {
@@ -411,7 +426,18 @@ describe('表现事件与图像边界', () => {
     const hit: HitEvent = { frame: 25, kind: 'hit', attacker: 0, defender: 1, moveId: 'sp_inugami', damage: 60, counter: false, comboHits: 1, comboDamage: 60, projectile: true, x: px(50), y: px(-60) };
     effects.contact(hit, sim.state);
     effects.begin(); effects.finish(screen, screen);
-    expect(images[0]).toMatchObject({ key: 'fx-akainu', frame: 'eruption' });
+    expect(images[0]).toMatchObject({ key: 'fx-akainu', frame: 'flame' });
+  });
+
+  it.each(['sp_daifunka', 'sp_daifunka_ren', 'sp_inugami', 'sp_meigou'])('熔岩在空中命中时没有落地底座，触地时保留喷发 %s', moveId => {
+    for (const [y, frame] of [[-95, 'flame'], [-50, 'flame'], [-15, 'eruption'], [0, 'eruption']] as const) {
+      const sim = make(), { effects, images } = fixture();
+      effects.contact({ frame: 20, kind: 'hit', attacker: 1, defender: 0, moveId, damage: 105, counter: false, comboHits: 1,
+        comboDamage: 105, projectile: moveId === 'sp_inugami', x: px(40), y: px(y) }, sim.state);
+      effects.begin(); effects.finish(screen, screen);
+      expect(images).toHaveLength(1);
+      expect(images[0]).toMatchObject({ frame, x: screen(px(40)), y: screen(px(y)) });
+    }
   });
 
   it('图像池达到上限后，未画出的反弹道具不能把上一张图误染色', () => {

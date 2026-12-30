@@ -6,12 +6,13 @@ import { akainuDef } from '../../src/characters/akainu/def';
 import { labubuDef } from '../../src/characters/labubu/def';
 import { twinkleDef } from '../../src/characters/twinkle/def';
 
-// Captured BEFORE implementation; full receipt and source hashes live in the D baseline.
+// 1227: cross-checked against rc6 with scripts/qaReplay.mjs. The original values,
+// first differing ticks and changes to recovery/knockback are recorded in docs/进度记录.md.
 const expected = [
-  { character: 'luffy', ticks: 2400, sha256: 'e4ab8c9be5fe1374c3dc63a27cf37174b85e5a5471e59cb4a00eb3c647cc535a' },
-  { character: 'akainu', ticks: 2400, sha256: '9e2edef15645aac82a95132d52a9c88bcded0c97b6d17264a0015460038d51a9' },
-  { character: 'labubu', ticks: 2400, sha256: '69f116fc61b824d6cf12eab54ba93e140786b7b957e12ddeadc0b54e97ce7418' },
-  { character: 'twinkle', ticks: 2400, sha256: '8f9922596496f297116330487d6ab0ec452aa83214d56bcc3347a6fb4d63f254' },
+  { character: 'luffy', ticks: 2400, sha256: 'ea6840740f28b03ced5744cac792659f9e0e3696bca1f8ac6f0d5d73cbce773f' },
+  { character: 'akainu', ticks: 2400, sha256: '899aaefb8d0a3890259233741f13744f1dad6474e9ef1ea88820c7449781260f' },
+  { character: 'labubu', ticks: 2400, sha256: '1c83d268bd4b37799552f747d50017afc8932ea86d0fd2190a6848567f6531ee' },
+  { character: 'twinkle', ticks: 2400, sha256: 'ba3f2732397e4bba4dd20da85fdf6eceb7ed4c55896b03f1d4ec98561ab48ae8' },
 ];
 function replay() {
   return [luffyDef, akainuDef, labubuDef, twinkleDef].map((def, index) => {
@@ -30,7 +31,7 @@ function replay() {
     return { character: def.id, ticks: 2400, sha256: digest.digest('hex') };
   });
 }
-describe('pre-Gear5 deterministic four-character baseline', () => {
+describe('four-character deterministic replays without awakening', () => {
   it('keeps representative fixed input outcomes with the feature disabled', () => {
     const result = replay();
     expect(result).toEqual(expected);

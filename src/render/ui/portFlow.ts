@@ -3,27 +3,40 @@ import type { ControlModes } from '@core/index';
 import type { FightSceneData } from '../scenes/FightScene';
 import type { PresentationProfile } from '../presentation';
 import { matchControls } from './matchControls';
-import { difficultyAt, finishBout, PortRecords, startRun, type Run } from './portRun';
+import { progressStorage } from './progressStorage';
+import { difficultyAt, finishBout, PortRecords, type Run } from './portRun';
+import { releasedPcRosterIds } from '@characters/rosterAvailability1004';
+import { ladderFor, PORT_ORDER, portPicks } from './portRoster';
+import { arenaAt } from '../stage/arenaJourney';
+import { ARENA_NAMES } from '../stage/arenaNames';
+import type { MatchReport } from './matchReport';
+import { factsOf, TrialRecords } from './portTrial';
 
 /** A stable route makes personal times comparable. A roster expansion never changes an existing record. */
-export const PORT_ORDER = ['sanji', 'twinkle', 'labubu', 'aokiji', 'shanks', 'luffy', 'akainu'] as const;
-export const PORT_PICKS = ['luffy', 'sanji', 'akainu', 'aokiji', 'shanks', 'labubu', 'twinkle'] as const;
+export { PORT_ORDER };
+export const PORT_PICKS = portPicks(releasedPcRosterIds(), Object.keys(characters));
 export const portAvailable = () => PORT_ORDER.every(id => !!characters[id]);
-export const portStart = (hero: string) => startRun(hero, PORT_ORDER);
+export const portStart = (hero: string) => ladderFor(hero, PORT_PICKS);
+
+/** Active menus repaint once per relevant storage update, never once per game frame. */
+export function watchPortRecords(update: () => void): () => void {
+  const receive = (event: StorageEvent) => {
+    if (event.key === 'opf.port.v1' || event.key === 'opf.port.trial.v1') update();
+  };
+  globalThis.addEventListener?.('storage', receive);
+  return () => globalThis.removeEventListener?.('storage', receive);
+}
 
 let records: PortRecords | undefined;
 export function portRecords(): PortRecords {
-  if (!records) {
-    let storage: Storage | null = null;
-    try { storage = globalThis.localStorage ?? null; } catch { /* In-memory records are sufficient for play. */ }
-    records = new PortRecords(storage);
-  }
+  records ??= new PortRecords(progressStorage);
+  records.refresh();
   return records;
 }
 
 export function portFight(run: Run, profile: PresentationProfile, controls: ControlModes): FightSceneData {
   const p2 = run.foes[run.wins];
-  if (!p2 || !portAvailable() || profile.art !== 'anime') throw new Error('港口连战需要完整的七人阵容');
+  if (!p2 || !portAvailable() || profile.art !== 'anime') throw new Error('港口连战需要完整的对战阵容');
   return { ...profile, scope: 'full', p1: run.hero, p2, mode: 'cpu', difficulty: difficultyAt(run.wins),
     controlModes: matchControls('cpu', controls), portRun: run };
 }
@@ -46,3 +59,25 @@ export function settleSpar(run: Run, winner: 0 | 1, frames: number, records = po
 }
 export type PortResult = ReturnType<typeof settlePort> | ReturnType<typeof settleSpar>;
 export const LEVEL_NAME = { easy: '简单', normal: '普通', hard: '困难' } as const;
+
+let trials: TrialRecords | undefined;
+export function portTrials(): TrialRecords {
+  trials ??= new TrialRecords(progressStorage);
+  trials.refresh();
+  return trials;
+}
+
+/** The arena of the bout that follows `wins` victories. */
+export const arenaLabel = (wins: number): string => ARENA_NAMES[arenaAt(wins)];
+
+/** Stars use the same report and frame count as the summary. A spar is judged, never stored. */
+export function judgeBout(result: PortResult, report: MatchReport, hero: { hp: number; def: { maxHp: number } },
+  records = portTrials()) {
+  const won = result.state === 'spar' ? result.sparWon : result.state === 'next' || result.state === 'clear';
+  const index = result.state === 'spar' || !won ? result.run.wins : result.run.wins - 1;
+  const verdict = records.settle(result.run.hero, index,
+    factsOf(report[0], report[1], hero, result.boutFrames, won), result.state !== 'spar');
+  const over = result.state === 'clear' || result.state === 'failed';
+  return { ...verdict, grade: over ? records.closeRun(result.run.hero, result.run.wins) : null };
+}
+export type PortTrial = ReturnType<typeof judgeBout>;

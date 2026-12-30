@@ -15,12 +15,12 @@ import { twinkleAnims } from './twinkle/animations';
 import { twinkleDef } from './twinkle/def';
 import { rosterCandidates0929 } from './rosterCandidates0929';
 import { availablePcRosterIds } from './rosterAvailability1004';
+import { CREW_EDITION, CREW_PLAYABLE } from './crewEdition';
 
 export const characterAi: Record<string, AiProfile> = {
   luffy: luffyAi,
   akainu: akainuAi,
-  labubu: labubuAi,
-  twinkle: twinkleAi,
+  ...(CREW_EDITION ? {} : { labubu: labubuAi, twinkle: twinkleAi }),
 };
 
 export interface CharacterEntry {
@@ -31,15 +31,13 @@ export interface CharacterEntry {
 export const characters: Record<string, FighterDef> = {
   luffy: luffyDef,
   akainu: akainuDef,
-  labubu: labubuDef,
-  twinkle: twinkleDef,
+  ...(CREW_EDITION ? {} : { labubu: labubuDef, twinkle: twinkleDef }),
 };
 
 export const characterAnims: Record<string, AnimTable> = {
   luffy: luffyAnims,
   akainu: akainuAnims,
-  labubu: labubuAnims,
-  twinkle: twinkleAnims,
+  ...(CREW_EDITION ? {} : { labubu: labubuAnims, twinkle: twinkleAnims }),
 };
 
 // Only explicit PC acceptance promotes a character into the normal roster.
@@ -50,6 +48,15 @@ for (const { def, anims, ai } of rosterCandidates0929) {
   characters[def.id] = def;
   characterAnims[def.id] = anims;
   characterAi[def.id] = ai;
+}
+
+if (CREW_EDITION) {
+  for (const id of Object.keys(characters)) if (!CREW_PLAYABLE.includes(id)) {
+    delete characters[id]; delete characterAnims[id]; delete characterAi[id];
+  }
+  for (const id of CREW_PLAYABLE) if (!characters[id] || !characterAnims[id] || !characterAi[id]) {
+    throw new Error('角色资料不完整 ' + id);
+  }
 }
 
 /** 同时覆盖逻辑 sprite 和显式连续视觉序列，保证占位回退完整。 */

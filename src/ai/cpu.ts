@@ -1,9 +1,26 @@
-import { Btn, K, P, Rng, SUBPIXEL, firstActiveFrame, inStartupOrActive, type FightSim, type FighterState, type PlayerIndex } from '@core/index';
+import { Btn, K, P, Rng, SUBPIXEL, firstActiveFrame, inStartupOrActive, type FightSim, type FighterState, type PlayerIndex, type ProjectileState } from '@core/index';
 import { DIFFICULTY, type AiAction, type AiOption, type AiProfile, type Btn4, type Difficulty } from './types';
 import { actionCanReach } from './attackRange';
+import { ExchangeMemory } from './exchangeMemory';
 
 const BTN: Record<Btn4, number> = { A: Btn.A, B: Btn.B, C: Btn.C, D: Btn.D };
 const NOTHING_TO_DO: readonly number[] = [];
+
+/** Project only the visible projectile, not the other player's command or intended landing point. */
+export function projectileThreat(p: ProjectileState, me: FighterState, range: number): boolean {
+  if (p.owner === me.player || p.contacted === me.player) return false;
+  if (p.vx === 0) {
+    const dx = (me.x - p.x) * p.facing / SUBPIXEL;
+    const margin = me.def.pushboxStand[2] / 2;
+    if (dx < p.box[0] - margin || dx > p.box[0] + p.box[2] + margin) return false;
+    const bottom = p.y + (p.box[1] + p.box[3]) * SUBPIXEL;
+    const top = me.y + me.def.pushboxStand[1] * SUBPIXEL;
+    const ticks = Math.min(32, p.ttl - 1);
+    return p.y + p.box[1] * SUBPIXEL <= me.y &&
+      bottom + p.vy * ticks + p.gravity * ticks * (ticks + 1) / 2 >= top;
+  }
+  return Math.sign(p.vx) === Math.sign(me.x - p.x) && Math.abs(p.x - me.x) < range * SUBPIXEL;
+}
 
 /**
  * CPU 对手。每帧 input(sim) 返回一名玩家的输入位图。
@@ -24,8 +41,14 @@ export class Cpu {
   private awakeningOpportunityAt: number | null = null;
   /** 同一招连续再出也要作为新动作观察。 */
   private lastOppInstance: number | null = null;
+  private readWindup = false;
   private observedAttackAt = 0;
-  private techArmed = false;
+  private techAt: number | null = null;
+  private fallingSince: number | null = null;
+  private incomingSince: number | null = null;
+  private shot: { id: number; instance: number; move: string; seen: number; repeated: boolean; answer?: boolean } | null = null;
+  private airborneSince: number | null = null;
+  private readonly memory = new ExchangeMemory();
   /** 特殊技冷却：motion+button → 上次使用的帧号（防止同一招无脑连发） */
   private lastUsed = new Map<string, number>();
   private frame = 0;
@@ -50,6 +73,9 @@ export class Cpu {
     const w = sim.state;
     this.frame = w.frame;
     if (w.phase !== 'fight') {
+      this.techAt = this.fallingSince = this.incomingSince = this.airborneSince = null;
+      this.shot = null;
+      this.memory.reset();
       this.comboConsideredInstance = -1;
       this.script = [];
       this.hold = null;
@@ -61,19 +87,52 @@ export class Cpu {
     }
     const me = w.fighters[this.player];
     const opp = w.fighters[this.player === 0 ? 1 : 0];
+    if (this.difficulty !== 'easy' && sim.hits.length) this.memory.observe(this.player, sim.hits, this.frame, w.fighters, this.params.reaction);
+    const incoming = w.projectiles.find(p => p.vx !== 0 && projectileThreat(p, me, 220));
+    if (incoming && this.shot?.id !== incoming.id) {
+      const last = this.shot;
+      this.shot = { id: incoming.id, instance: incoming.moveInstance, move: incoming.moveId, seen: this.frame,
+        repeated: !!last && last.move === incoming.moveId && last.instance !== incoming.moveInstance && this.frame - last.seen <= 125 };
+      this.incomingSince = null;
+    }
+    this.incomingSince = incoming ? this.incomingSince ?? this.frame : null;
+    this.airborneSince = opp.airborne ? this.airborneSince ?? this.frame : null;
     if (me.state !== 'attack') this.comboConsideredInstance = -1;
     const safeAwakening = this.canAwakenSafely(sim, me, opp);
     if (!safeAwakening) this.awakeningOpportunityAt = null;
     else if (this.awakeningOpportunityAt === null) this.awakeningOpportunityAt = this.frame;
 
     if (me.state === 'thrown') {
-      if (!this.techArmed) {
-        this.techArmed = true;
-        return this.roll(this.params.techChance) ? Btn.C : 0;
+      if (this.techAt === null) {
+        this.script = []; this.pendingBlock = null; this.hold = null;
+        const window = sim.move(opp)?.throwData?.techWindow ?? 0;
+        // A short tech window is not permission to halve reaction time.
+        this.techAt = window > this.params.reaction && this.roll(this.params.techChance)
+          ? this.frame + this.params.reaction : -1;
       }
-      return 0;
+      return this.frame === this.techAt ? Btn.C : 0;
     }
-    this.techArmed = false;
+    this.techAt = null;
+
+    const falling = w.projectiles.find(p => p.vx === 0 && projectileThreat(p, me, 220));
+    if (!falling) this.fallingSince = null;
+    else {
+      this.fallingSince ??= this.frame;
+      if (this.frame - this.fallingSince >= this.params.reaction && this.actionable(me) && !this.hold?.block) {
+        this.fallingSince = this.frame;
+        if (this.roll(this.params.blockChance)) {
+          this.script = [];
+          this.enqueue({ kind: 'block', frames: Math.min(falling.ttl, 22), low: falling.guard === 'low' }, me, opp);
+          return this.dequeue();
+        }
+        const evade = this.pick(this.profile.projectileAnswer, me, opp, sim);
+        if (evade) {
+          this.script = []; this.hold = null;
+          this.enqueue(evade, me, opp);
+          return this.dequeue();
+        }
+      }
+    }
 
     if (me.state === 'hit_air' && me.vy > 0 && !me.hardKnockdown) return this.roll(this.params.comboWill) ? Btn.A : 0;
 
@@ -82,6 +141,7 @@ export class Cpu {
     this.lastOppInstance = oppInstance;
     if (oppStarted) {
       this.observedAttackAt = this.frame;
+      this.readWindup = false;
       this.pendingBlock = null;
     }
 
@@ -128,6 +188,36 @@ export class Cpu {
       }
     }
 
+    // After seeing two real shots, the same visible wind-up at close range is a cue.
+    // A change of move beats the prediction. Cannot react before the normal delay.
+    if (!this.readWindup && this.shot?.repeated && oppInstance !== null && this.shot.instance !== oppInstance &&
+      opp.moveId === this.shot.move && this.frame - this.shot.seen <= 110 && this.difficulty !== 'easy' &&
+      this.frame - this.observedAttackAt >= this.params.reaction && this.actionable(me) && !this.script.length &&
+      Math.abs(opp.x - me.x) < 119 * SUBPIXEL) {
+      this.readWindup = true;
+      if (this.roll(this.difficulty === 'hard' ? 87 : 62)) return this.crossShot(me, opp);
+    }
+    // Repeated horizontal shots reward a timed forward roll, not rolling as soon as
+    // the projectile appears. Only a move already visible for a full reaction qualifies.
+    if (incoming && this.shot?.repeated && this.difficulty !== 'easy' && this.incomingSince !== null &&
+      this.frame - this.incomingSince >= this.params.reaction && this.actionable(me) && !this.script.length &&
+      incoming.vx * me.facing < 0 && !incoming.gravity && !incoming.vy) {
+      const plan = this.shot;
+      if (plan.answer === undefined && this.tryReflect(sim, me, opp, incoming)) {
+        plan.answer = false;
+        return this.dequeue();
+      }
+      plan.answer ??= this.roll(this.difficulty === 'hard' ? 91 : 70);
+      if (plan.answer) {
+        const { rollSpeed, rollInvuln } = me.def.movement;
+        const margin = (me.def.pushboxStand[2] + incoming.box[2]) * SUBPIXEL / 2;
+        const reach = (Math.abs(incoming.vx) + rollSpeed) * (rollInvuln - 2) - margin;
+        if (Math.abs(incoming.x - me.x) > reach) return me.facing > 0 ? Btn.Right : Btn.Left;
+        plan.answer = false;
+        return this.crossShot(me, opp);
+      }
+    }
+
     if (this.script.length) return this.script.shift()!;
     if (this.hold) {
       if (--this.hold.frames <= 0) this.hold = null;
@@ -150,7 +240,39 @@ export class Cpu {
       return Btn.Awakening;
     }
     const action = this.decide(sim, me, opp);
-    if (action) this.enqueue(action, me, opp);
+    if (action) {
+      const room = me.facing === 1 ? me.x - sim.limits.left : sim.limits.right - me.x;
+      const retreat = action.kind === 'backdash' || (action.kind === 'walk' && action.dir === -1);
+      this.enqueue(retreat && room <= (me.def.pushboxStand[2] / 2 + 5) * SUBPIXEL
+        ? { kind: 'block', frames: 8, low: !opp.airborne && this.pickLow(sim, opp) } : action, me, opp);
+    }
+    return this.dequeue();
+  }
+
+  private tryReflect(sim: FightSim, me: FighterState, opp: FighterState, shot: ProjectileState): boolean {
+    const move = sim.effectiveMoves(me).find(candidate => candidate.reflect);
+    const option = move && this.profile.projectileAnswer.find(({ action }) => action.kind === 'special'
+      && action.motion === move.input.motion && (move.input.button & (action.button === 'P' ? P : K)) !== 0);
+    if (!move || !option || option.action.kind !== 'special') return false;
+    const index = move.frames.findIndex(frame => frame.hitboxes?.length);
+    const active = move.frames[index], box = active?.hitboxes?.[0];
+    if (!active || !box) return false;
+    // Approximate the position of an already travelling shot, including the time
+    // needed to enter the command. This ignores the opponent's next action.
+    const speed = Math.abs(shot.vx) / SUBPIXEL, gap = Math.abs(shot.x - me.x) / SUBPIXEL;
+    const starts = firstActiveFrame(move) + 3;
+    if (gap < speed * starts + box[0] || gap > speed * (starts + active.duration - 3) + box[0] + box[2]) return false;
+    if (!this.roll(this.difficulty === 'hard' ? 60 : 45)) return false;
+    const reflect = this.pick([option], me, opp, sim);
+    if (!reflect) return false;
+    this.hold = null;
+    this.enqueue(reflect, me, opp);
+    return true;
+  }
+
+  private crossShot(me: FighterState, opp: FighterState): number {
+    this.hold = null;
+    this.enqueue({ kind: 'roll', dir: 1 }, me, opp);
     return this.dequeue();
   }
 
@@ -179,27 +301,36 @@ export class Cpu {
   private decide(sim: FightSim, me: FighterState, opp: FighterState): AiAction | null {
     const dist = Math.abs(me.x - opp.x) / SUBPIXEL;
     const oppMove = sim.move(opp);
+    if (sim.iceTimeEnabled && me.def.id==='aokiji' && dist<63 && !opp.airborne) {
+      if (opp.iceTime && opp.stun>15) return {kind:'special', motion:'214',button:'P'};
+      if (!opp.iceTime && (opp.state==='idle' || opp.state==='walk_fwd') && sim.state.frame>=(opp.iceImmuneUntil??0) &&
+          this.roll(this.params.comboWill*.42)) return {kind:'special',motion:'214',button:'K',cooldown:115};
+    }
+    // A projectile move can have no melee boxes at all. Empty hands are not a
+    // whiff before the shot is released, nor while it is bearing down on us.
     if (opp.state === 'attack' && oppMove && !inStartupOrActive(oppMove, opp.stateFrame)
-      && this.frame - this.observedAttackAt >= this.params.reaction && this.roll(this.params.comboWill)) {
+      && this.frame - this.observedAttackAt >= this.params.reaction
+      && !oppMove.projectiles?.some(p => p.frame >= opp.stateFrame)
+      && (this.incomingSince === null || this.frame - this.incomingSince < this.params.reaction)
+      && (this.fallingSince === null || this.frame - this.fallingSince < this.params.reaction) && this.roll(this.params.comboWill)) {
       // 确反按实际招式可达性筛选，不用近身分区截断长手的合法反击距离。
       const a = this.pick(this.profile.punish ?? this.profile.close, me, opp, sim);
       if (a) return a;
     }
-    if (opp.state === 'attack' && oppMove && this.profile.armorBreak && sim.hasArmor(opp) && dist < this.profile.midRange && actionCanReach(this.profile.armorBreak, me, opp, sim.effectiveMoves(me)) && this.roll(this.params.motionSuccess)) {
+    if (opp.state === 'attack' && this.frame - this.observedAttackAt >= this.params.reaction && oppMove && this.profile.armorBreak && sim.hasArmor(opp) && dist < this.profile.midRange && actionCanReach(this.profile.armorBreak, me, opp, sim.effectiveMoves(me), sim.limits) && this.roll(this.params.motionSuccess)) {
       return this.profile.armorBreak;
     }
     if (opp.state === 'attack' && this.frame - this.observedAttackAt >= this.params.reaction && this.isThreat(sim, opp) && this.pendingBlock === null && this.roll(this.params.blockChance)) {
-      const g = oppMove?.guard;
-      return { kind: 'block', frames: this.threatFrames(sim, opp), low: g === 'low' || (g !== 'high' && this.roll(50)) };
+      return { kind: 'block', frames: this.threatFrames(sim, opp), low: this.pickLow(sim, opp) };
     }
 
-    const incoming = sim.state.projectiles.find((p) => p.owner !== this.player && Math.sign(p.vx) === Math.sign(me.x - p.x) && Math.abs(p.x - me.x) / SUBPIXEL < 220);
-    if (incoming) {
+    // Vertical projectiles already had their delayed guard or evasion decision in input().
+    if (this.incomingSince !== null && this.frame - this.incomingSince >= this.params.reaction) {
       const a = this.pick(this.profile.projectileAnswer, me, opp, sim);
       if (a) return a;
     }
 
-    if (opp.airborne && dist < 120 && opp.y < -20 * SUBPIXEL) {
+    if (this.airborneSince !== null && this.frame - this.airborneSince >= this.params.reaction && dist < 120 && opp.y < -20 * SUBPIXEL) {
       const a = this.pick(this.profile.antiAir, me, opp, sim);
       if (a) return a;
     }
@@ -207,6 +338,24 @@ export class Cpu {
     if (opp.state === 'knockdown' || opp.state === 'getup') {
       const a = this.pick(this.profile.okizeme, me, opp, sim);
       if (a) return a;
+    }
+
+    // Learn only from past exchanges, not from buttons or a queued move.
+    // The opponent can exploit the read by varying the next approach.
+    const read = this.memory.take(this.frame);
+    if (read && this.roll(this.difficulty === 'hard' ? 58 : 32)) {
+      if (read === 'guard' && dist <= this.profile.closeRange) {
+        const grab = { kind: 'throw' } as const;
+        if (actionCanReach(grab, me, opp, sim.effectiveMoves(me), sim.limits)) return grab;
+        return { kind: 'walk', dir: 1, frames: 6 };
+      }
+      if (read === 'pressure' && dist < this.profile.midRange) {
+        // Step out of reach to invite a whiff. The wall check in input() also applies here.
+        return { kind: 'walk', dir: -1, frames: 7 };
+      }
+      if (read === 'projectile' && dist > this.profile.closeRange) {
+        return this.profile.guardOnApproach ? { kind: 'roll', dir: 1 } : { kind: 'jump', dir: 1 };
+      }
     }
 
     if (!this.roll(this.params.aggression)) {
@@ -223,9 +372,7 @@ export class Cpu {
     if (sim.awakeningAvailability(this.player) !== 'ready') return false;
     const dist = Math.abs(me.x - opp.x) / SUBPIXEL;
     // React to visible current danger only; never inspect the player's next input.
-    if (sim.state.projectiles.some(projectile => projectile.owner !== this.player
-      && Math.sign(projectile.vx) === Math.sign(me.x - projectile.x)
-      && Math.abs(projectile.x - me.x) < 320 * SUBPIXEL)) return false;
+    if (sim.state.projectiles.some(p => projectileThreat(p, me, 320))) return false;
     if (opp.airborne) return false;
     const move = sim.move(opp);
     if (opp.state === 'attack') {
@@ -264,7 +411,9 @@ export class Cpu {
 
   private pickLow(sim: FightSim, opp: FighterState): boolean {
     const g = sim.move(opp)?.guard;
-    return g === 'low' || (g !== 'high' && this.roll(50));
+    if (g !== 'low' && g !== 'high') return this.roll(50);
+    const correct = this.roll(this.difficulty === 'hard' ? 85 : this.difficulty === 'normal' ? 72 : 56);
+    return correct === (g === 'low');
   }
 
   private actionable(me: FighterState): boolean {
@@ -349,12 +498,15 @@ export class Cpu {
 
   private pick(options: AiOption[], me: FighterState, opp?: FighterState, sim?: FightSim): AiAction | null {
     const ok = options.filter((o) => {
-      if (opp && !actionCanReach(o.action, me, opp, sim?.effectiveMoves(me))) return false;
+      if (opp && !actionCanReach(o.action, me, opp, sim?.effectiveMoves(me), sim?.limits)) return false;
       if (o.action.kind !== 'special') return true;
       if ((o.action.minMeter ?? 0) > me.meter) return false;
       const action = o.action;
-      const candidates = (sim?.effectiveMoves(me) ?? me.def.moves).filter(move => move.input.motion === action.motion && (move.input.button & (action.button === 'P' ? P : K)) !== 0);
-      if (sim && (me.form === 'gear5' || me.fatigueSource === 'gear5' && me.fatigueFrames > 0) && !candidates.some(move => (move.meterCost ?? 0) <= me.meter && !(move.install && (me.form === 'gear5' || me.fatigueSource === 'gear5' && me.fatigueFrames > 0)))) return false;
+      if (sim && (me.form === 'gear5' || me.fatigueSource === 'gear5' && me.fatigueFrames > 0)) {
+        const buttons = action.button === 'P' ? P : K;
+        if (!sim.effectiveMoves(me).some(move => move.input.motion === action.motion && (move.input.button & buttons) !== 0
+          && !move.install && (move.meterCost ?? 0) <= me.meter)) return false;
+      }
       const last = this.lastUsed.get(`${o.action.motion}${o.action.button}`);
       return last === undefined || this.frame - last >= (o.action.cooldown ?? 0);
     });

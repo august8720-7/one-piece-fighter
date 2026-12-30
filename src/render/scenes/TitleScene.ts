@@ -9,11 +9,14 @@ import { FixedStep } from '../FixedStep';
 import { ui } from '../screen';
 import { UI, drawPanel } from '../ui/MenuList';
 import { keyLabel } from '@input/keymap';
+import { PAD_HINTS } from '@input/gamepad';
 import { PORT, harbor, heroArt, loadPortArt, compass, portButton, portText } from '../ui/portArt';
-import { portAvailable, portSelection, portRecords, PORT_PICKS } from '../ui/portFlow';
+import { watchPortRecords, portAvailable, portSelection, portRecords, portTrials, PORT_PICKS } from '../ui/portFlow';
 import { formatTime } from '../ui/portRun';
+import { progressStorage, SAVE_WARNING } from '../ui/progressStorage';
 import { adoptPresentation, readPresentation, type PresentationData } from '../presentation';
 import { TITLE_CHARACTER_IDS } from '../ui/titleRoster';
+import { CREW_EDITION, CREW_PLAYABLE } from '../../characters/crewEdition';
 
 export class TitleScene extends Phaser.Scene {
   private step = new FixedStep();
@@ -52,6 +55,7 @@ export class TitleScene extends Phaser.Scene {
       }
       portButton(this, 345, 321, 270, '开始游戏', 'ENTER', () => this.enterMenu());
     }
+    getInputHub().gamepad?.setSolo(true);
     getInputHub().flush();
     if (anime) {
       const downloads = sharedDownloads(this.game);
@@ -71,7 +75,8 @@ export class TitleScene extends Phaser.Scene {
     const backdrop = harbor(this, 0.045);
     compass(backdrop, 59, 47, 14);
     backdrop.lineStyle(ui(1), PORT.gold, 0.55).lineBetween(ui(82), ui(62), ui(251), ui(62));
-    portText(this, 81, 46, 'GRAND  LINE    /    1  VS  1', 12, PORT.amber, 0, UI.mono, true);
+    const caption = CREW_EDITION ? `GRAND LINE   /   ${CREW_PLAYABLE.length} FIGHTERS` : 'GRAND  LINE    /    1  VS  1';
+    portText(this, 81, 46, caption, 12, PORT.amber, 0, UI.mono, true);
     // Full-resolution, user-provided interface art. No additional character downloads on the title.
     heroArt(this, TITLE_CHARACTER_IDS[1], 810, 462, 279, 346, true);
     heroArt(this, TITLE_CHARACTER_IDS[0], 522, 476, 250, 315);
@@ -82,17 +87,33 @@ export class TitleScene extends Phaser.Scene {
     logo('ONE PIECE', 135, 73, '#fff7e2');
     logo('FIGHTER', 213, 91, '#ffca59');
     const hub = getInputHub();
-    const selected = portRecords().lastHero(PORT_PICKS);
-    const best = portRecords().get(selected);
-    const score = best.bestFrames !== null ? '最快通关  ' + formatTime(best.bestFrames)
-      : best.wins > 0 ? '最佳连胜  ' + best.wins + ' / 6' : '单局决胜，连赢六场通关';
-    const hero = characters[selected]?.name ?? '';
-    portText(this, 53, 280, this.canSail ? (best.wins ? hero + '    /    ' : '') + score : '本地双人   /   人机对战', 14, PORT.cream);
-    portButton(this, 44, 343, 282, this.canSail ? '港口连战' : '开始游戏', 'ENTER  ›', () => this.enterMenu(this.canSail));
-    if (this.canSail) portButton(this, 44, 401, 282, '更多模式', keyLabel(hub.keyConfig.p1.B) + '   /   双人 · 训练', () => this.enterMenu(), false);
+    const recordText = portText(this, 53, 280, '', 14, PORT.cream);
+    const warning = portText(this, 49, 455, SAVE_WARNING, 12, PORT.amber);
+    const refreshScore = () => {
+      const selected = portRecords().lastHero(PORT_PICKS);
+      const best = portRecords().get(selected);
+      const score = best.bestFrames !== null ? '最快通关  ' + formatTime(best.bestFrames)
+        : best.wins > 0 ? '最佳连胜  ' + best.wins + ' / 6' : '单局决胜，连赢六场通关';
+      const hero = characters[selected]?.name ?? '';
+      const stars = portTrials().stars(selected);
+      warning.setVisible(this.canSail && progressStorage.warning);
+      recordText.setText(this.canSail ? (best.wins ? hero + '    /    ' : '') + score + (stars ? `    ·    ${stars} 星` : '')
+        : '本地双人   /   人机对战');
+    };
+    refreshScore();
+    this.events.once('shutdown', watchPortRecords(refreshScore));
+    const start = portButton(this, 44, 343, 282, this.canSail ? '港口连战' : '开始游戏', '', () => this.enterMenu(this.canSail));
+    const more = this.canSail ? portButton(this, 44, 401, 282, '更多模式', '', () => this.enterMenu(), false) : null;
+    let lastPad: boolean | undefined;
     const sound = sfx();
     const soundButton = portText(this, 49, 497, '', 13, PORT.cream, 0, UI.font, true).setInteractive({ useHandCursor: true });
     const refresh = () => {
+      const pad = hub.displayKeys?.p1 === PAD_HINTS;
+      if (pad !== lastPad) {
+        lastPad = pad;
+        start.hint.setText(pad ? '手柄 X  ›' : 'ENTER / 手柄 X  ›');
+        more?.hint.setText((pad ? '手柄 A' : keyLabel(hub.keyConfig.p1.B)) + '   /   双人 · 训练');
+      }
       const state = sound.hudState();
       soundButton.setText(sound.muted || state === 'locked' ? '开启声音' : state === 'ready' ? '关闭声音' : '声音设置');
     };
@@ -104,8 +125,16 @@ export class TitleScene extends Phaser.Scene {
     refresh();
     this.events.on('update', refresh);
     this.events.once('shutdown', () => this.events.off('update', refresh));
-    portText(this, 135, 497, '经典版 1.0  ↗', 13, PORT.muted).setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => window.location.assign(new URL('v1/', window.location.href).href));
+    if (CREW_EDITION) {
+      portText(this, 143, 497, '选人后   F2 试听台词    /    F3 练连招', 13, PORT.muted);
+    } else {
+      portText(this, 135, 497, '经典版 1.0  ↗', 13, PORT.muted).setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => window.location.assign(new URL('v1/', window.location.href).href));
+    }
+    if (typeof window !== 'undefined' && /^\/one-piece\/(index\.html)?$/.test(window.location?.pathname ?? '')) {
+      portText(this, 269, 497, '← AUGust 主页', 13, PORT.cream).setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => window.location.assign('/#work'));
+    }
     portText(this, 910, 497, '海 港    /    黄 昏', 12, PORT.cream, 1);
   }
 

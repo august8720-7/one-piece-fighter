@@ -21,7 +21,7 @@ export interface DifficultyParams {
 export const DIFFICULTY: Record<Difficulty, DifficultyParams> = {
   easy: { reaction: 24, blockChance: 20, motionSuccess: 50, comboWill: 20, aggression: 40, techChance: 10 },
   normal: { reaction: 12, blockChance: 55, motionSuccess: 80, comboWill: 60, aggression: 60, techChance: 40 },
-  hard: { reaction: 4, blockChance: 90, motionSuccess: 100, comboWill: 95, aggression: 75, techChance: 80 },
+  hard: { reaction: 6, blockChance: 90, motionSuccess: 100, comboWill: 95, aggression: 75, techChance: 80 },
 };
 
 export type Btn4 = 'A' | 'B' | 'C' | 'D';

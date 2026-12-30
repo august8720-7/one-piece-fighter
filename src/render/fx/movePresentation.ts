@@ -1,5 +1,6 @@
 import type { FighterState, MoveData, ProjectileEndEvent, ProjectileState, WorldState } from '@core/index';
 import { availableRosterFx } from './rosterFxCandidates1003';
+import { CREW_SHOTS } from './crewMaterials';
 import { PROCEDURAL_PROJECTILES1021, proceduralProjectileStyle1021 } from './proceduralProjectileFx1021';
 
 export interface MovePresentation {
@@ -99,6 +100,7 @@ export const PROJECTILE_PRESENTATIONS: Readonly<Record<string, ProjectilePresent
   twinkle_shining_wave: { ...star('wave'), contactBody: true }, twinkle_symphony_star: star(),
 };
 const PROJECTILE_MOVE_MATERIAL: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(CREW_SHOTS.map(style => [style.moveId, style.characterId])),
   ...Object.fromEntries(Object.values(PROCEDURAL_PROJECTILES1021).map(style => [style.moveId, style.characterId])),
   ...Object.fromEntries(availableRosterFx().flatMap(([id, entry]) => Object.keys(entry.moves).map(move => [move, id]))),
   sp_inugami: 'akainu', sp_meteor: 'akainu', sp_meteor_rain: 'akainu',
@@ -108,7 +110,7 @@ const PROJECTILE_MOVE_MATERIAL: Readonly<Record<string, string>> = {
 export const projectileMaterial = (kind: string): string | undefined => proceduralProjectileStyle1021(kind)?.characterId ?? PROJECTILE_PRESENTATIONS[kind]?.character;
 export const projectileMoveMaterial = (moveId: string): string | undefined => PROJECTILE_MOVE_MATERIAL[moveId];
 
-export type ProjectileVisualPose = Pick<ProjectileState, 'box' | 'facing' | 'reflected'> & { animationAge?: number | null };
+export type ProjectileVisualPose = Pick<ProjectileState, 'box' | 'facing' | 'reflected'> & { animationAge?: number | null; vertical?:boolean };
 
 /** TTL ticks in core, including reflected projectiles; first visible birth step is age 0. */
 export function projectileAnimationAge(projectile: ProjectileState, sourceMoves: readonly MoveData[]): number | null {
@@ -129,8 +131,15 @@ export function endedProjectileVisual(event: ProjectileEndEvent, world: WorldSta
       animationAge: age === null ? null : age + 1 };
   }
   // No previous live sample means it was created and consumed in this real logic step.
-  const spawn = sourceMoves.find(move => move.id === event.moveId)?.projectiles?.find(item => item.kind === event.kind);
-  return spawn ? { box: spawn.box, facing: world.fighters[event.owner].facing, reflected: false, animationAge: 0 } : undefined;
+  const owner=world.fighters[event.owner];
+  const births=sourceMoves.find(move => move.id===event.moveId)?.projectiles?.filter(item=>item.kind===event.kind);
+  // Some volleys mix a horizontal fireball and a falling bolt under one kind.
+  // If a projectile collides on frame zero the current cast is our only sample.
+  const spawn=births?.length===1 ? births[0] : owner.moveId===event.moveId
+    ? births?.find(s=>s.frame===owner.stateFrame) : undefined;
+  if(!spawn)return undefined;
+  return {box:spawn.box,facing:owner.facing,reflected:false,animationAge:0,
+    ...(births && births.length>1?{vertical:Math.abs(spawn.vy)>Math.abs(spawn.vx)}:{})};
 }
 
 /** A segment key follows actual frame data, including install startup skips. */

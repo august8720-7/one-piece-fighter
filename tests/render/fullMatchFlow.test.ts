@@ -42,7 +42,10 @@ vi.mock('../../src/render/hud/Hud', () => ({ Hud: class {
 } }));
 vi.mock('../../src/render/ui/DiagnosticsPanel', () => ({ DiagnosticsPanel: class { visible = false; } }));
 vi.mock('../../src/render/ui/MoveListPanel', () => ({ MoveListPanel: class { visible = false; toggle() { this.visible = !this.visible; } } }));
-vi.mock('../../src/render/ui/TutorialCoach', () => ({ TutorialCoach: class {}, tutorialDismissed: () => true }));
+vi.mock('../../src/render/ui/TutorialCoach', () => ({
+  TutorialCoach: class { setVisible = vi.fn(); },
+  tutorialDismissed: () => true,
+}));
 import { FightScene, type FightSceneData } from '../../src/render/scenes/FightScene';
 import { MenuScene } from '../../src/render/scenes/MenuScene';
 import { CharacterSelectScene } from '../../src/render/scenes/CharacterSelectScene';
@@ -291,6 +294,12 @@ describe('complete anime match routing after legitimate coverage readiness', () 
 
   it('tutorial challenge creates a fresh full CPU match, independent of training state and remaining photo query', () => {
     const previous = fight({ ...data, mode: 'training', tutorial: true });
+    const coach = Reflect.get(previous.scene, 'tutorial');
+    expect(coach.setVisible).toHaveBeenCalledWith(true);
+    Reflect.get(previous.scene, 'togglePause').call(previous.scene);
+    expect(coach.setVisible).toHaveBeenLastCalledWith(false);
+    Reflect.get(previous.scene, 'togglePause').call(previous.scene);
+    expect(coach.setVisible).toHaveBeenLastCalledWith(true);
     previous.sim.state.fighters[0].hp = 30;
     const challenge = cpuChallengeData({ ...data, mode: 'training', tutorial: true });
     const next = fight(challenge);

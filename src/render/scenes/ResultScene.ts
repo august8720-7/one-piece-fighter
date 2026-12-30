@@ -13,13 +13,14 @@ import type { MatchReport } from '../ui/matchReport';
 import { comboFor } from '../ui/comboPractice';
 import { PortSummary } from '../ui/PortSummary';
 import { loadPortArt } from '../ui/portArt';
-import { portStart, portSelection, portFight, type PortResult } from '../ui/portFlow';
+import { portStart, portSelection, portFight, type PortResult, type PortTrial } from '../ui/portFlow';
 
 export interface ResultData extends FightSceneData {
   winner: 0 | 1;
   wins: readonly [number, number];
   report?: MatchReport;
   portResult?: PortResult;
+  portTrial?: PortTrial;
 }
 
 export class ResultScene extends Phaser.Scene {
@@ -58,7 +59,7 @@ export class ResultScene extends Phaser.Scene {
           const run = result.state === 'next' ? result.run : portStart(result.run.hero);
           this.scene.start('Preload', portFight(run, profile, getInputHub().controlModes));
         }
-      });
+      }, d.portTrial);
       return;
     }
     const winnerId = d.winner === 0 ? d.p1 : d.p2;

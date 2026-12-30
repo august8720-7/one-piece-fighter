@@ -1,4 +1,6 @@
 import { Btn, type ControlMode, type ControlModes } from '@core/index';
+import { CREW_EDITION } from '../characters/crewEdition';
+import crewKeyboard from './crewKeyboard.json';
 
 /** 可重绑的动作（Start 固定为 Enter / NumpadEnter / 手柄 Start） */
 export const CLASSIC_ACTIONS = ['Up', 'Down', 'Left', 'Right', 'A', 'B', 'C', 'D', 'Roll', 'Blowback'] as const;
@@ -67,8 +69,7 @@ export const DEFAULT_P2: KeyBinding = {
   Blowback: 'Numpad6',
 };
 
-/** 无小键盘时的 P2：方向键 + N/M , . / */
-export const P2_NO_NUMPAD: KeyBinding = {
+const legacyCompact: KeyBinding = {
   Up: 'ArrowUp',
   Down: 'ArrowDown',
   Left: 'ArrowLeft',
@@ -81,14 +82,21 @@ export const P2_NO_NUMPAD: KeyBinding = {
   Blowback: 'ShiftRight',
 };
 
+/** Keep N/M and the semicolon free for P1 even when P2 has no numpad. */
+export const P2_NO_NUMPAD: KeyBinding = CREW_EDITION
+  ? { ...legacyCompact, A: 'Comma', B: 'Period', C: 'Slash', D: 'Quote', Roll: 'ShiftRight', Blowback: 'BracketRight' }
+  : legacyCompact;
+
 const STORAGE_KEY = 'opf.keys.v1';
-const SIMPLE_STORAGE_KEY = 'opf.keys.simple.v2';
+const OLD_SIMPLE_KEY = 'opf.keys.simple.v2';
+const SIMPLE_STORAGE_KEY = CREW_EDITION ? 'opf.keys.crew.v3' : OLD_SIMPLE_KEY;
 const MODE_STORAGE_KEY = 'opf.controls.v2';
 
-export const DEFAULT_SIMPLE_P1: KeyBinding = {
+const legacySimple: KeyBinding = {
   ...DEFAULT_P1, Skill1: 'KeyQ', Skill2: 'KeyE', Skill3: 'KeyR', Skill4: 'KeyF', Skill5: 'KeyG',
   Skill6: 'KeyZ', Skill7: 'KeyX', Skill8: 'KeyC', Skill9: 'KeyV',
 };
+export const DEFAULT_SIMPLE_P1: KeyBinding = CREW_EDITION ? crewKeyboard : legacySimple;
 export const DEFAULT_SIMPLE_P2: KeyBinding = {
   ...DEFAULT_P2, Skill1: 'Numpad7', Skill2: 'Numpad8', Skill3: 'Numpad9', Skill4: 'NumpadDivide', Skill5: 'NumpadMultiply',
   Skill6: 'NumpadSubtract', Skill7: 'NumpadAdd', Skill8: 'NumpadDecimal', Skill9: 'Numpad0',
@@ -130,15 +138,33 @@ export function muteShortcutAvailable(cfg: KeyConfig): boolean {
 function loadProfile(mode: ControlMode): KeyConfig {
   const cfg = defaultKeyConfig([mode, mode]);
   try {
-    const raw = globalThis.localStorage?.getItem(mode === 'classic' ? STORAGE_KEY : SIMPLE_STORAGE_KEY);
+    const saved = globalThis.localStorage?.getItem(mode === 'classic' ? STORAGE_KEY : SIMPLE_STORAGE_KEY);
+    const migrating = CREW_EDITION && mode === 'simple' && !saved;
+    const raw = migrating ? globalThis.localStorage?.getItem(OLD_SIMPLE_KEY) : saved;
     if (!raw) return cfg;
     const parsed = JSON.parse(raw) as Partial<Record<'p1' | 'p2', Partial<Record<string, unknown>>>>;
     for (const side of ['p1', 'p2'] as const) {
       const src = parsed[side];
       if (!src) continue;
+      // Keep a customized legacy profile as one unit. Mixing half of it with the
+      // new grid can bind an attack and a special to a single physical key.
+      if (migrating && side === 'p1') {
+        const changed = Object.entries(legacySimple).some(([action, code]) =>
+          typeof src[action] === 'string' && src[action] !== code && !isReservedKey(src[action] as string));
+        if (!changed) continue;
+        cfg.p1 = { ...legacySimple };
+      }
+      const compact = CREW_EDITION && side === 'p2' && (migrating || mode === 'classic') &&
+          Object.entries(legacyCompact).every(([action, code]) => src[action] === code);
+      if (compact) {
+        Object.assign(cfg.p2, P2_NO_NUMPAD);
+      }
       for (const a of actionsFor(mode)) {
+        if (compact && Object.hasOwn(legacyCompact,a)) continue;
         const v = src[a];
-        if (typeof v === 'string' && v.length > 0) cfg[side][a] = v;
+        // Stored codes are physical KeyboardEvent.code values, not arbitrary display strings.
+        if (typeof v === 'string' && /^[A-Za-z][A-Za-z0-9]{0,31}$/.test(v) && !isReservedKey(v)
+          && !Object.hasOwn(Object.prototype, v)) cfg[side][a] = v;
       }
     }
   } catch {
@@ -209,6 +235,6 @@ export function keyLabel(code: string | undefined): string {
   if (code.startsWith('Digit')) return code.slice(5);
   if (code.startsWith('Arrow')) return { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }[code] ?? code;
   if (code.startsWith('Numpad')) return 'Num' + ({ Divide: '/', Multiply: '*', Subtract: '-', Add: '+', Decimal: '.', Enter: 'Enter' }[code.slice(6)] ?? code.slice(6));
-  const extra: Record<string, string> = { Comma: ',', Period: '.', Slash: '/', ShiftRight: 'RShift', Quote: "'", Semicolon: ';' };
+  const extra: Record<string, string> = { Space: '空格', Comma: ',', Period: '.', Slash: '/', ShiftRight: 'RShift', Quote: "'", Semicolon: '分号', BracketRight: ']' };
   return extra[code] ?? code;
 }

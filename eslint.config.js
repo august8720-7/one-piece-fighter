@@ -7,6 +7,10 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    files: ['website/**/*.js'],
+    languageOptions: { globals: { ...globals.browser, ...globals.es2022 } },
+  },
+  {
     files: ['scripts/**/*.mjs'],
     languageOptions: { globals: { ...globals.node, ...globals.es2022 } },
   },

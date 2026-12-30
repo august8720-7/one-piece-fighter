@@ -32,12 +32,18 @@ const game = new Phaser.Game({
   scene: [BootScene, TitleScene, MenuScene, CharacterSelectScene, SettingsScene, PreloadScene, FightScene, ResultScene],
 });
 
-// FightScene owns its explicit pause menu; other scenes resume music when focus returns.
-game.events.on(Phaser.Core.Events.BLUR, () => sfx().pause());
-game.events.on(Phaser.Core.Events.HIDDEN, () => sfx().pause());
-const resumeMenuAudio = (): void => { if (!game.scene.isActive('Fight')) sfx().resume(); };
-game.events.on(Phaser.Core.Events.FOCUS, resumeMenuAudio);
-game.events.on(Phaser.Core.Events.VISIBLE, resumeMenuAudio);
+// Scene pause and background silence have independent lifetimes.
+let blurred = !document.hasFocus();
+const syncBackground = (): void => sfx().setBackground(blurred || document.hidden);
+game.events.on(Phaser.Core.Events.BLUR, () => { blurred = true; syncBackground(); });
+game.events.on(Phaser.Core.Events.FOCUS, () => { blurred = false; syncBackground(); });
+game.events.on(Phaser.Core.Events.HIDDEN, () => sfx().setBackground(true));
+game.events.on(Phaser.Core.Events.VISIBLE, () => {
+  // Some hosts dispatch visibilitychange without blur or focus.
+  blurred = !document.hasFocus();
+  syncBackground();
+});
+syncBackground();
 game.events.once(Phaser.Core.Events.DESTROY, () => { sharedDownloads(game).destroy(); void sfx().destroy(); });
 
 // Local authoring evidence is captured from a real render, with no scene/state mutation.
@@ -45,16 +51,24 @@ if (import.meta.env.DEV && startupParams.get('rosterPreview') === '0929') {
   const capture = document.createElement('button');
   capture.textContent = '保存样板画面';
   capture.style.cssText = 'position:fixed;left:8px;bottom:4px;z-index:10;font-size:11px;padding:3px 7px;color:#e4d392;background:#12212c;border:1px solid #5d6870;cursor:pointer';
+  const captureDownload = document.createElement('a');
+  captureDownload.textContent = '下载最近样板画面';
+  captureDownload.hidden = true;
+  captureDownload.style.cssText = 'position:fixed;left:8px;bottom:32px;z-index:10;font-size:11px;padding:3px 7px;color:#e4d392;background:#12212c;border:1px solid #5d6870';
   capture.addEventListener('click', () => {
+    capture.textContent = '正在保存样板画面';
     game.renderer.snapshot(image => {
-      if (!(image instanceof HTMLImageElement)) return;
-      const link = document.createElement('a');
-      link.href = image.src;
-      link.download = `opf-roster0929-${Date.now()}.png`;
-      link.click();
+      capture.textContent = '保存样板画面';
+      if (!(image instanceof HTMLImageElement)) {
+        capture.textContent = '截图失败，点击重试';
+        return;
+      }
+      captureDownload.href = image.src;
+      captureDownload.download = `opf-roster0929-${Date.now()}.png`;
+      captureDownload.hidden = false;
     }, 'image/png');
   });
-  document.body.append(capture);
+  document.body.append(capture, captureDownload);
   const captureMix = document.createElement('button');
   captureMix.textContent = '录制10秒游戏声音';
   captureMix.style.cssText = 'position:fixed;left:112px;bottom:4px;z-index:10;font-size:11px;padding:3px 7px;color:#e4d392;background:#12212c;border:1px solid #5d6870';

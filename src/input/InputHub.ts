@@ -1,8 +1,8 @@
 import type { ControlModes, InputFrame } from '@core/index';
 import { sfx } from '../audio/Sfx';
-import { GamepadInput } from './gamepad';
+import { GamepadInput, PAD_HINTS } from './gamepad';
 import { availableAwakeningBindings, loadAwakeningBindings, saveAwakeningBindings, type AwakeningBindings } from './awakening';
-import { KeyboardInput } from './keyboard';
+import { isBrowserShortcut, KeyboardInput } from './keyboard';
 import { loadControlModes, loadKeyConfig, muteShortcutAvailable, saveControlModes, saveKeyConfig, type KeyConfig } from './keymap';
 
 /**
@@ -14,10 +14,14 @@ export class InputHub {
   readonly gamepad = new GamepadInput();
   private config: KeyConfig;
   private awakening: AwakeningBindings;
+  private checkedAwakening: AwakeningBindings | null = null;
   private modes: ControlModes;
   private matchModes: ControlModes | null = null;
   private profiles: Record<'classic' | 'simple', KeyConfig>;
   private prev: InputFrame = { p1: 0, p2: 0 };
+  private hints?: KeyConfig;
+  private lastPad: InputFrame = { p1: 0, p2: 0 };
+  private lastKeys: InputFrame = { p1: 0, p2: 0 };
 
   constructor() {
     this.modes = loadControlModes();
@@ -30,7 +34,7 @@ export class InputHub {
     window.addEventListener('keydown', unlock);
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyM' && !e.repeat && muteShortcutAvailable(this.config)
+      if (e.code === 'KeyM' && !e.repeat && !isBrowserShortcut(e) && muteShortcutAvailable(this.config)
         && !Object.values(this.awakeningBindings).includes('KeyM')) sfx().toggleMute();
     });
   }
@@ -39,15 +43,23 @@ export class InputHub {
     return this.config;
   }
 
+  /** Each side follows its most recent new input, even if a stick is held on the other device. */
+  get displayKeys(): KeyConfig {
+    return this.hints ??= { ...this.config };
+  }
+
   get controlModes(): ControlModes { return this.modes; }
 
-  get awakeningBindings(): AwakeningBindings { return availableAwakeningBindings(this.awakening, this.config); }
+  get awakeningBindings(): AwakeningBindings {
+    return this.checkedAwakening ??= Object.freeze(availableAwakeningBindings(this.awakening, this.config));
+  }
   get awakeningPreferences(): AwakeningBindings { return { ...this.awakening }; }
 
   setAwakeningBindings(bindings: AwakeningBindings, modes: ControlModes = this.modes): { saved: boolean; conflicts: string[] } {
     const result = saveAwakeningBindings(bindings, this.keyConfigFor(modes));
     if (result.conflicts.length === 0) {
       this.awakening = { ...bindings };
+      this.checkedAwakening = null;
       this.keyboard.setAwakeningBindings(bindings, this.config);
     }
     return result;
@@ -77,13 +89,25 @@ export class InputHub {
 
   private refreshConfig(): void {
     this.config = this.keyConfigFor(this.matchModes ?? this.modes);
+    this.checkedAwakening = null;
+    if (this.hints) {
+      if (this.hints.p1 !== PAD_HINTS) this.hints.p1 = this.config.p1;
+      if (this.hints.p2 !== PAD_HINTS) this.hints.p2 = this.config.p2;
+    }
     this.keyboard.setConfig(this.config);
     this.keyboard.setAwakeningBindings(this.awakening, this.config);
   }
 
   snapshot(): InputFrame {
     const k = this.keyboard.snapshot();
-    const g = this.gamepad.snapshot();
+    const g = this.gamepad.snapshot(this.matchModes ?? this.modes);
+    const hints = this.displayKeys;
+    if (k.p1 & ~this.lastKeys.p1 || k.repressed?.[0]) hints.p1 = this.config.p1;
+    else if (g.p1 & ~this.lastPad.p1 || this.gamepad.viewPressed) hints.p1 = PAD_HINTS;
+    if (k.p2 & ~this.lastKeys.p2 || k.repressed?.[1]) hints.p2 = this.config.p2;
+    else if (g.p2 & ~this.lastPad.p2) hints.p2 = PAD_HINTS;
+    this.lastKeys = k;
+    this.lastPad = g;
     const cur: InputFrame = { ...k, p1: k.p1 | g.p1, p2: k.p2 | g.p2 };
     this.prev = cur;
     return cur;
@@ -100,9 +124,9 @@ export class InputHub {
   }
 
   /** 场景切换时清空锁存，避免上一个界面的确认键漏到下一个界面 */
-  flush(): void {
-    this.keyboard.clear();
-    this.snapshot();
+  flush(preserveDirections = false): void {
+    this.keyboard.clear(preserveDirections);
+    this.gamepad.clear(preserveDirections);
     this.snapshot();
   }
 }

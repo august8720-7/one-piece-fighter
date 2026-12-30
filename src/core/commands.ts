@@ -63,6 +63,8 @@ export function isDoubleTap(history: readonly number[], dir: -1 | 1, window = 10
     if (!sawRelease) {
       if (h !== dir) sawRelease = true;
     } else if (h === dir) {
+      // Down-back → down → back is a change of guard height, not two taps.
+      if (dir === -1 && history[i] === 1 && history.slice(i + 1, n - 1).every(v => v === 2)) return false;
       return true;
     }
   }

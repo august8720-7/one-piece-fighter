@@ -28,6 +28,60 @@ function fixture() {
 }
 
 describe('transient effects keep their world locations through camera pan and zoom', () => {
+  it('compacts the active particles without dropping a survivor, swapping draw order or corrupting a full pool', () => {
+    const { scene } = fixture();
+    const fx = new Particles(scene, 31);
+    type Entry = { alive: boolean; life: number; x: number; y: number; vx: number; vy: number; gravity: number };
+    const pool: Entry[] = Reflect.get(fx, 'pool');
+    const original = new Set(pool);
+    for (let i = 0; i < 900; i++) {
+      if (i % 3 === 0) fx.castAura(128, 512);
+      if (i % 7 === 0) fx.hitSpark(122, 381, 72);
+      if (i % 31 === 0) fx.groundBurst(200, 413);
+      if (i % 71 === 0) fx.koBurst(212, 384);
+      const before = pool.filter(p => p.alive);
+      const survivors = before.filter(p => p.life > 1);
+      const first = survivors[0];
+      const pos = first && [first.x + first.vx, first.y + first.vy, first.vy + first.gravity, first.life - 1];
+      fx.tick();
+      const n = Reflect.get(fx, 'active') as number;
+      expect(n).toBe(survivors.length);
+      expect(pool.every((p, j) => original.has(p) && p.alive === (j < n) && (!p.alive || p === survivors[j]))).toBe(true);
+      expect(new Set(pool).size).toBe(31);
+      if (first) expect([first.x, first.y, first.vy, first.life]).toEqual(pos);
+      if (i % 41 === 0) fx.clear();
+    }
+    for (let n = 0; n < 50; n++) fx.tick();
+    expect(Reflect.get(fx, 'active')).toBe(0);
+    expect(pool.some(p => p.alive)).toBe(false);
+  });
+
+  it('draws the first trail only after real travel and reproduces the same spray on reset', () => {
+    const triangles: number[][] = [];
+    const brush = { clear() {}, setDepth() { return this; }, fillStyle() { return this; },
+      fillTriangle(...p: number[]) { triangles.push(p); } };
+    const scene = { add: { graphics: () => brush } } as unknown as Phaser.Scene;
+    const fx = new Particles(scene);
+    const spray = () => {
+      triangles.length = 0;
+      fx.koBurst(333, 222, 0xabcdf1, -1);
+      fx.draw();
+      expect(triangles).toHaveLength(0);
+      fx.tick();
+      fx.draw();
+      expect(triangles.length).toBeGreaterThan(0);
+      for (const tri of triangles) {
+        expect(tri[0]).toBeCloseTo(333);
+        expect(tri[1]).toBeCloseTo(222);
+        expect(tri.every(Number.isFinite)).toBe(true);
+      }
+      return triangles.slice();
+    };
+    const original = spray();
+    fx.clear();
+    expect(spray()).toEqual(original);
+  });
+
   it('moves existing particles, both kinds of afterimage and popup by the same camera delta exactly once', () => {
     const { scene, objects } = fixture();
     const particles = new Particles(scene, 64), after = new Afterimages(scene);

@@ -2,6 +2,7 @@ import type { ControlMode, Facing, FighterDef } from '@core/index';
 import { keyLabel, type KeyBinding } from '@input/keymap';
 import { moveCommand } from './moveListData';
 import { ROSTER_PLAYSTYLES1020 } from './rosterTeaching1020';
+import { CREW_EDITION, moveTitle } from '../../characters/crewEdition';
 
 export interface RoleChoice { moveId: string; use: string }
 export interface RolePlaystyle { win: string; weakness: string; choices: readonly [RoleChoice, RoleChoice, RoleChoice] }
@@ -21,7 +22,8 @@ export const ROLE_PLAYSTYLES: Readonly<Record<string, RolePlaystyle>> = {
     { moveId: 'sp_tiny_star', use: '直线试探' }, { moveId: 'sp_falling_star', use: '预判落点' }, { moveId: 'sp_starlight_push', use: '推开近敌' },
   ] },
   aokiji: { win: '预判通路，用冰脊和上挑拦截', weakness: '猜错位置，贴身后承受压力', choices: [
-    { moveId: 'sp_ice_lance', use: '直线牵制' }, { moveId: 'sp_ice_spike', use: '拦地面通路' }, { moveId: 'sp_ice_uplift', use: '截住跳入' },
+    CREW_EDITION ? { moveId:'sp_ice_mirror',use:'贴身冻敌，远处弹反' } : { moveId: 'sp_ice_lance', use: '直线牵制' },
+    { moveId: 'sp_ice_spike', use: '拦地面通路' }, { moveId: 'sp_ice_uplift', use: '截住跳入' },
   ] },
   shanks: { win: '站在刀距外诱空，踏步抓收招', weakness: '刺斩被防或打空，收招明显', choices: [
     { moveId: 'st_c', use: '刀距试探' }, { moveId: 'sp_step_thrust', use: '抓住收招' }, { moveId: 'sp_rising_guard', use: '截住跳入' },
@@ -43,6 +45,6 @@ export function roleChoiceCommand(def: FighterDef, moveId: string, bind: KeyBind
 export function roleChoiceLines(def: FighterDef, bind: KeyBinding, mode: ControlMode, facing: Facing): string[] {
   return (ROLE_PLAYSTYLES[def.id]?.choices ?? []).map(choice => {
     const move = def.moves.find(candidate => candidate.id === choice.moveId);
-    return `${roleChoiceCommand(def, choice.moveId, bind, mode, facing)} ${move?.name ?? choice.moveId} · ${choice.use}`;
+    return `${roleChoiceCommand(def, choice.moveId, bind, mode, facing)} ${move ? moveTitle(move) : choice.moveId} · ${choice.use}`;
   });
 }

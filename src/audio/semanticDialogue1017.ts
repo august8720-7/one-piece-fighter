@@ -1,5 +1,6 @@
 import manifest from './semanticDialogue1017.json';
 import type { CueCatalog } from './audioTypes';
+import { auditionOrder } from './voicePreview';
 
 interface DialogueLine { file: string; label: string; translation: string; transcriptVerified: boolean }
 
@@ -10,6 +11,13 @@ export function withSemanticDialogue(catalog: CueCatalog): CueCatalog {
 
 export function semanticDialogueLine(file: string): DialogueLine | undefined {
   return (manifest.lines as DialogueLine[]).find(line => line.file === file);
+}
+
+export function dialogueAuditions(actor: string, highlights?: readonly string[]): string[] {
+  return auditionOrder(actor, manifest.cues as CueCatalog, file => {
+    const line = semanticDialogueLine(file);
+    return !!line?.transcriptVerified && !!line.translation.trim();
+  }, highlights);
 }
 
 /** Exact reviewed file identities also hold when delivered through an encoded bank. */

@@ -19,6 +19,19 @@ export const GROUND_Y = px(0); // 地面 y = 0，向上为负
 /** 两人最大水平间距 = 屏宽 - 边距，超过则镜头两侧"拉住"。 */
 export const MAX_SEPARATION = px(VIEW_W - 64);
 
+/** Coordinate limits for simulation, including throws, projectiles and AI. */
+export interface ArenaLimits { readonly left: number; readonly right: number; readonly separation: number; readonly start: number }
+export const STANDARD_LIMITS: ArenaLimits = Object.freeze({
+  left: STAGE_LEFT, right: STAGE_RIGHT, separation: MAX_SEPARATION, start: px(90),
+});
+export const WIDE_LIMITS: ArenaLimits = Object.freeze({
+  left: px(-768), right: px(768), separation: px(560), start: px(104),
+});
+
+/** One neutral, close contact. The stopped target can be struck for normal damage.
+ * The immunity clock also outlasts a second immediately buffered cast. */
+export const ICE_TIME = Object.freeze({ stop: 8, hold: 62, guard: 11, immunity: 112 });
+
 /** 重力与跳跃（子像素 / 帧，子像素 / 帧²）。 */
 export const GRAVITY = px(0.55);
 export const MAX_FALL_SPEED = px(12);

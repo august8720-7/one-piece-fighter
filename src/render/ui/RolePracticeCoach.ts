@@ -5,18 +5,17 @@ import { ROLE_PLAYSTYLES } from './rolePlaystyles';
 import { rolePracticeProgress, type RolePracticeSession, type RolePracticeDef } from './rolePractice';
 import { comboFor, drillById, trainingChoices, practiceCommand } from './comboPractice';
 import { PracticePlayback } from './practicePlayback';
-import { MenuList, UI } from './MenuList';
-import { SCREEN_H, SCREEN_W, ui, font } from '../screen';
+import { UI } from './MenuList';
+import { PracticeMenu, directoryLabel, type LessonRow, type RolePracticeAction } from './practiceMenu';
+import { SCREEN_W, ui, font } from '../screen';
 
-export type RolePracticeAction = { kind: 'choose'; id: string } | { kind: 'start' | 'retry' | 'next' | 'directory' | 'free' | 'cpu' | 'characters' | 'close' };
+export type { RolePracticeAction } from './practiceMenu';
 
 /** The existing arcade panels, with a compact live prompt and an explicit paused practice menu. */
 export class RolePracticeCoach {
-  private menu: MenuList | null = null;
-  private nodes: (Phaser.GameObjects.Text | Phaser.GameObjects.Rectangle)[] = [];
+  private menu: PracticeMenu | null = null;
   private hud: Phaser.GameObjects.Text[] = [];
   private hudBox: Phaser.GameObjects.Rectangle | null = null;
-  private actions: RolePracticeAction[] = [];
   private lastStatus = '';
   private lastMessage = '';
   private selected: RolePracticeSession | null = null;
@@ -25,7 +24,8 @@ export class RolePracticeCoach {
   private readonly launcher: Phaser.GameObjects.Text;
   private readonly progress = rolePracticeProgress();
   private playback = new PracticePlayback();
-  private comboCleared = false;
+  private readonly clearedCombos = new Set<string>();
+  private speed = '';
 
   get blocksSimulation(): boolean { return this.menu !== null; }
   get active(): boolean { return this.selected !== null || this.blocksSimulation; }
@@ -42,17 +42,22 @@ export class RolePracticeCoach {
     const style = ROLE_PLAYSTYLES[this.def.id];
     this.launcher.setVisible(false);
     const combo = comboFor(this.def.id);
-    this.makeBackdrop(`${this.def.name} · ${combo ? '三招与连招' : '学会这三招'}`, `${style?.win ?? ''}\n留意：${style?.weakness ?? ''}`);
+    const overview = [style?.win, style?.weakness].filter(Boolean).join('\n');
     const practices = trainingChoices(this.def.id);
-    const items = practices.map((practice, index) => {
+    const items: LessonRow[] = practices.map((practice, index) => {
       const drill = drillById(practice.id);
-      const prefix = drill ? `${this.comboCleared ? '✓ ' : ''}连招` : this.progress.has(practice.id) ? '✓' : `${index + 1}.`;
-      return { label: `${prefix}   ${practice.title}     ${this.command(practice)}` };
+      const prefix = drill ? `${this.clearedCombos.has(drill.id) ? '✓ ' : ''}${drill.meter ? '进阶' : '连招'}`
+        : this.progress.has(practice.id) ? '✓' : `${index + 1}.`;
+      return { label: `${prefix}   ${directoryLabel(this.def, practice)}`, practice, action: { kind: 'choose', id: practice.id } };
     });
-    items.push({ label: this.selected?.status === 'running' ? '继续当前练习' : '自由训练' }, { label: '挑战简单电脑' }, { label: '返回选人' });
-    this.actions = [...practices.map(practice => ({ kind: 'choose', id: practice.id } as const)), { kind: this.selected?.status === 'running' ? 'close' : 'free' }, { kind: 'cpu' }, { kind: 'characters' }];
-    this.menu = new MenuList(this.scene, ui(256), ui(184), items, 39, '18px', 222);
-    this.hint('上下选择   /   Enter 确认   /   轻脚返回自由训练   /   练习可任选');
+    this.appendExits(items, this.selected?.status === 'running');
+    this.menu = new PracticeMenu(this.scene, this.def, this.mode, items, '练习目录', combo ? '三招与连招' : '学会这三招', overview, this.progress.persistent);
+    this.menu.showSpeed(this.speed);
+  }
+
+  private appendExits(items: LessonRow[], resume = false): void {
+    items.push({ label: resume ? '继续当前练习' : '自由训练', action: { kind: resume ? 'close' : 'free' } },
+      { label: '挑战简单电脑', action: { kind: 'cpu' } }, { label: '返回选人', action: { kind: 'characters' } });
   }
 
   showSession(session: RolePracticeSession): void {
@@ -63,13 +68,14 @@ export class RolePracticeCoach {
   }
 
   private command(practice: RolePracticeDef, facing: Facing = 1): string {
-    return practiceCommand(this.def, practice, getInputHub().keyConfig.p1, this.mode, facing);
+    const hub = getInputHub();
+    return practiceCommand(this.def, practice, (hub.displayKeys ?? hub.keyConfig).p1, this.mode, facing);
   }
 
-  afterStep(sim: FightSim, session: RolePracticeSession): void {
-    this.playback.step(sim, session);
+  afterStep(sim: FightSim, session: RolePracticeSession, skillSpeaking = false): void {
+    this.playback.step(sim, session, skillSpeaking);
     if (session.status === 'passed' && this.lastStatus === 'running') {
-      if (drillById(session.practice.id)) this.comboCleared = true;
+      if (drillById(session.practice.id)) this.clearedCombos.add(session.practice.id);
       else this.progress.record(session.practice.id);
     }
     this.refresh(session, sim.state.fighters[0].facing);
@@ -82,15 +88,15 @@ export class RolePracticeCoach {
     const status = this.playback.finishing ? 'finishing' : session.status;
     if (status !== this.lastStatus) {
       this.lastStatus = status;
-      if (status === 'running') { this.clearMenu(); this.showHud(session); }
-      else if (status === 'finishing') this.hud[0]?.setText(session.status === 'passed' ? '✓  完成' : '再试一次');
+      if (status === 'running') { this.clearMenu(); this.showHud(); }
+      else if (status === 'finishing') this.updateTitle();
       else this.showResult(session);
     }
     if ((status === 'running' || status === 'finishing') && this.hud.length) {
       const command = this.command(session.practice, facing);
       const drill = drillById(session.practice.id);
       const goal = drill ? `接满 ${drill.hits} 段，对手会在挨打后防御` : session.practice.goal;
-      const instruction = status === 'finishing' ? this.playback.result || session.practice.title : `${command}    ${goal}`;
+      const instruction = status === 'finishing' ? `${command}    ${this.playback.result || session.practice.title}` : `${command}    ${goal}`;
       if (this.hud[1]!.text !== instruction) this.hud[1]!.setText(instruction);
       const message = status === 'finishing' && session.status === 'passed' ? drill?.tactic ?? '看完收招后，可以重试或继续。'
         : session.elapsed < 30 && session.practice.script !== 'stand' && session.practice.script !== 'guard'
@@ -100,18 +106,34 @@ export class RolePracticeCoach {
     }
   }
 
-  updateMenu(input: InputFrame): void {
-    const action = this.menu?.update(input);
-    if (action === 'back') this.act({ kind: 'free' });
-    else if (action === 'select') { const selected = this.actions[this.menu!.index]; if (selected) this.act(selected); }
+  setSpeed(divisor: number): void {
+    const label = divisor === 0 ? '逐帧中   F9 恢复' : divisor === 1 ? '' : `1/${divisor} 速   F9 调速`;
+    if (this.speed === label) return;
+    this.speed = label;
+    this.menu?.showSpeed(this.speed);
+    this.updateTitle();
   }
 
-  closeMenu(): void { this.clearMenu(); if (this.selected?.status === 'running') this.showHud(this.selected); }
+  private updateTitle(): void {
+    const session = this.selected;
+    if (!session || !this.hud[0]) return;
+    const index = trainingChoices(this.def.id).findIndex(practice => practice.id === session.practice.id);
+    const title = this.playback.finishing ? session.status === 'passed' ? '✓  完成' : '再试一次'
+      : `${drillById(session.practice.id) ? '连招' : `${index + 1}/3`}   ${session.practice.title}`;
+    this.hud[0].setText(this.speed ? title + '     ·     ' + this.speed : title);
+  }
+
+  updateMenu(input: InputFrame): void {
+    const action = this.menu?.update(input);
+    if (action) this.act(action);
+  }
+
+  closeMenu(): void { this.clearMenu(); if (this.selected?.status === 'running') this.showHud(); }
   free(): void { this.selected = null; this.lastStatus = ''; this.clearMenu(); this.clearHud(); this.launcher.setVisible(this.visible); }
   setVisible(value: boolean): void {
     this.visible = value;
     this.launcher.setVisible(value && !this.active);
-    for (const node of [...this.nodes, ...this.hud]) node.setVisible(value);
+    for (const node of this.hud) node.setVisible(value);
     this.hudBox?.setVisible(value); this.menu?.setVisible(value);
   }
   destroy(): void { this.clearMenu(); this.clearHud(); this.launcher.destroy(); }
@@ -124,30 +146,28 @@ export class RolePracticeCoach {
     const drill = drillById(session.practice.id);
     const passed = session.status === 'passed';
     const ready = session.status === 'ready';
-    const name = (id: string) => this.def.moves.find(move => move.id === id)?.name ?? '';
-    const moves = drill ? `${name(drill.moveId)} → ${name(drill.follow)}` : name(session.practice.moveId);
-    const description = passed ? this.playback.result || '目标达成' : ready ? session.practice.goal : session.message;
-    this.makeBackdrop(`${this.def.name} · ${drill ? '连招' : `${index + 1}/3`} ${session.practice.title}${passed ? ' ✓' : ''}`, description);
-    this.nodes.push(this.scene.add.text(SCREEN_W / 2, ui(160), `${this.command(session.practice)}     ${moves}`, {
-      fontFamily: UI.mono, fontSize: font(17), color: UI.accent, wordWrap: { width: ui(760) }, align: 'center',
-    }).setOrigin(0.5).setDepth(222));
-    const options: { label: string; action: RolePracticeAction }[] = [
-      { label: ready ? '开始练习' : '再练一次', action: { kind: ready ? 'start' : 'retry' } },
+    let description = passed ? this.playback.result || '目标达成' : ready ? session.practice.goal : session.message;
+    if (passed && drill) {
+      description += choices.some(item => !drillById(item.id) && !this.progress.has(item.id))
+        ? '\n到练习目录试试其他招式。' : '\n可以挑战简单电脑，试试实战。';
+    }
+    const chapter = (drill ? drill.meter ? '进阶连招' : '连招练习' : `招式练习  ${index + 1} / 3`) + (passed ? '    ✓  已完成' : ready ? '' : '    再试一次');
+    const options: LessonRow[] = [
+      { label: ready ? '开始练习' : '再练一次', action: { kind: ready ? 'start' : 'retry' }, practice: session.practice },
     ];
-    if (next) options.splice(passed ? 0 : 1, 0, { label: `${passed ? '继续' : '跳到'} · ${next.title}`, action: { kind: 'next' } });
-    options.push({ label: '练习目录', action: { kind: 'directory' } }, { label: '自由训练', action: { kind: 'free' } },
-      { label: '挑战简单电脑', action: { kind: 'cpu' } }, { label: '返回选人', action: { kind: 'characters' } });
-    this.actions = options.map(item => item.action);
-    this.menu = new MenuList(this.scene, ui(315), ui(218), options, 38, '18px', 222);
-    this.hint(drill ? '连招单独练习，不影响三招进度   /   F9 慢放   /   F6 重试' :
-      this.progress.persistent ? '上下选择   /   Enter 确认   /   F6 重试   /   F12 跳过' : '本次进度暂不保存 · 练习与普通比赛仍可使用');
+    if (next) options.splice(passed ? 0 : 1, 0, { label: `${passed ? '继续' : '跳到'} · ${next.title}`, action: { kind: 'next' }, practice: next });
+    options.push({ label: '练习目录', action: { kind: 'directory' } });
+    this.appendExits(options);
+    this.menu = new PracticeMenu(this.scene, this.def, this.mode, options, chapter, session.practice.title,
+      description, this.progress.persistent);
+    this.menu.showSpeed(this.speed);
   }
 
-  private showHud(session: RolePracticeSession): void {
+  private showHud(): void {
     this.clearHud();
     this.hudBox = this.scene.add.rectangle(SCREEN_W / 2, ui(122), ui(594), ui(90), UI.panel, 0.94).setDepth(70).setStrokeStyle(ui(1), 0x607689);
-    const index = trainingChoices(this.def.id).findIndex(practice => practice.id === session.practice.id);
-    this.hud.push(this.scene.add.text(SCREEN_W / 2, ui(82), `${drillById(session.practice.id) ? '连招' : `${index + 1}/3`}   ${session.practice.title}`, { fontFamily: UI.font, fontSize: font(16), color: UI.title, fontStyle: 'bold' }).setOrigin(0.5, 0).setDepth(71));
+    this.hud.push(this.scene.add.text(SCREEN_W / 2, ui(82), '', { fontFamily: UI.font, fontSize: font(16), color: UI.title, fontStyle: 'bold' }).setOrigin(0.5, 0).setDepth(71));
+    this.updateTitle();
     this.hud.push(this.scene.add.text(SCREEN_W / 2, ui(104), '', { fontFamily: UI.font, fontSize: font(14), color: UI.text, align: 'center' }).setOrigin(0.5, 0).setDepth(71));
     this.hud.push(this.scene.add.text(SCREEN_W / 2, ui(125), '', { fontFamily: UI.font, fontSize: font(12), color: '#a0dfbd', align: 'center' }).setOrigin(0.5, 0).setDepth(71));
     for (const [index, entry] of ([['F6 重试', 'retry'], ['F12 下一项', 'next'], ['F2 目录', 'directory'], ['F5 自由训练', 'free']] as const).entries()) {
@@ -158,13 +178,7 @@ export class RolePracticeCoach {
     this.lastMessage = '';
   }
 
-  private makeBackdrop(title: string, description: string): void {
-    this.nodes.push(this.scene.add.rectangle(0, 0, SCREEN_W, SCREEN_H, 0x07101a, 0.94).setOrigin(0).setDepth(220));
-    this.nodes.push(this.scene.add.text(SCREEN_W / 2, ui(59), title, { fontFamily: UI.font, fontSize: font(29), color: UI.title, fontStyle: 'bold' }).setOrigin(0.5).setDepth(221));
-    this.nodes.push(this.scene.add.text(SCREEN_W / 2, ui(109), description, { fontFamily: UI.font, fontSize: font(16), color: UI.text, wordWrap: { width: ui(790) }, align: 'center', lineSpacing: ui(5) }).setOrigin(0.5, 0).setDepth(221));
-  }
-  private hint(text: string): void { this.nodes.push(this.scene.add.text(SCREEN_W / 2, ui(485), text, { fontFamily: UI.font, fontSize: font(13), color: UI.dim }).setOrigin(0.5).setDepth(221)); }
-  private clearMenu(): void { this.menu?.destroy(); this.menu = null; this.actions = []; for (const node of this.nodes) node.destroy(); this.nodes = []; }
+  private clearMenu(): void { this.menu?.destroy(); this.menu = null; }
   private clearHud(): void { for (const text of this.hud) text.destroy(); this.hud = []; this.hudBox?.destroy(); this.hudBox = null; }
 }
 

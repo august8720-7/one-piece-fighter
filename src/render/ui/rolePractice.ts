@@ -41,20 +41,27 @@ export class RolePracticeProgress {
   private completed = new Set<string>();
   persistent = true;
   constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | undefined) {
+    this.mergeSaved();
+  }
+  private mergeSaved(): void {
     try {
-      const parsed: unknown = JSON.parse(storage?.getItem('opf.roleTutorial.v1') ?? 'null');
+      const parsed: unknown = JSON.parse(this.storage?.getItem('opf.roleTutorial.v1') ?? 'null');
       if (parsed && typeof parsed === 'object' && 'version' in parsed && parsed.version === 1 && 'completed' in parsed && parsed.completed && typeof parsed.completed === 'object') {
         for (const practice of ROLE_PRACTICES) {
           const list: unknown = Reflect.get(parsed.completed, practice.character);
           if (Array.isArray(list) && list.includes(practice.id)) this.completed.add(practice.id);
         }
       }
-      this.persistent = !!storage;
+      this.persistent = !!this.storage;
     } catch { this.persistent = false; }
   }
   has(id: string): boolean { return this.completed.has(id); }
   record(id: string): void {
     if (!practiceById(id)) return;
+    const pending = !this.persistent;
+    // A second tab may have completed another role since the directory opened.
+    this.mergeSaved();
+    if (this.completed.has(id) && this.persistent && !pending) return;
     this.completed.add(id);
     const completed: Record<string, string[]> = {};
     for (const practice of ROLE_PRACTICES) if (this.completed.has(practice.id)) (completed[practice.character] ??= []).push(practice.id);

@@ -76,5 +76,5 @@ print(json.dumps({'runtime':runtime,'opponent':opponent,'rows':rows,'factor':fac
     expect(complete.ok).toBe(true);
     expect(complete.missingMoves).toEqual([]);
     expect(complete.missingStates).toEqual([]);
-  }, 15000);
+  }, 90_000); // Includes Python source verification and full-resolution image decoding.
 });

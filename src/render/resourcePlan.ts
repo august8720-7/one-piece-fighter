@@ -43,6 +43,9 @@ export const COMMON_PRESENTATION_RESOURCES: readonly PresentationResource[] = [
 export const MENU_PRESENTATION_RESOURCES: readonly PresentationResource[] = [stageResources[0]!];
 
 export const CHARACTER_RESOURCE_PLANS: Readonly<Record<string, CharacterResourcePlan>> = {
+  ...Object.fromEntries(releasedPcRosterIds().filter(id => ['kizaru','ryokugyu','garp','sengoku','whitebeard','bigmom','kaido',
+    'rocks','blackbeard','roger','shiki','rayleigh','gaban','beckman'].includes(id)).map(id =>
+    [id, { presentation: [], downloadPrefixes: [`assets/characters/${id}/anime/`, `assets/audio/voice/${id}/`], downloadFiles: [] }])) ,
   // Sanji's nine explicit body/material contracts are checked by the full entry gate.
   // No personal atlas exists or is needed; the common pack remains strictly required below.
   ...(rosterFxPreviewEnabled() || releasedPcRosterIds().includes('sanji') ? {

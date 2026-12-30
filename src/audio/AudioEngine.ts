@@ -1,4 +1,5 @@
 import sampleManifest from './sampleManifest.json';
+import { CREW_EDITION, hasLocalDialogue } from '../characters/crewEdition';
 import { createCueCatalog, eventCues } from './audioCues';
 import { synthesize } from './synthesize';
 import { MusicPlayer, type MusicCatalog } from './MusicPlayer';
@@ -60,6 +61,8 @@ export class AudioEngine {
   private readonly music: MusicPlayer;
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
+  private effectsUnderVoice: GainNode | null = null;
+  private reducingEffects = false;
   private groups: Record<AudioGroup, GainNode> | null = null;
   private readonly catalog: CueCatalog;
   private readonly factory: () => AudioContext;
@@ -79,7 +82,11 @@ export class AudioEngine {
   private readonly voiceListeners = new Set<(voice: VoicePlayback | null) => void>();
   private captionSoundId: number | null = null;
   private nextId = 0;
-  private paused = false;
+  private gamePaused = false;
+  private background = false;
+  private get paused(): boolean { return this.background || this.gamePaused; }
+  private readonly grouped = new Map<AudioGroup, Set<string>>();
+  private compressor: DynamicsCompressorNode | null = null;
   private destroyed = false;
   private activating: Promise<void> | null = null;
   private retryResume: (() => void) | null = null;
@@ -103,6 +110,11 @@ export class AudioEngine {
   constructor(options: AudioEngineOptions = {}) {
     this.music = new MusicPlayer(options.musicCatalog, options.mediaFactory);
     this.catalog = createCueCatalog(withNonvoicePolicy1020(withAvailableRosterAudio(options.catalog ?? withSemanticDialogue(withRosterVoiceCandidates(sampleManifest.cues as unknown as CueCatalog)))));
+    for (const cue of Object.values(this.catalog)) {
+      let urls = this.grouped.get(cue.group);
+      if (!urls) this.grouped.set(cue.group, urls = new Set());
+      for (const url of cue.files) urls.add(url);
+    }
     this.factory = options.contextFactory ?? (() => new AudioContext());
     this.fetcher = options.fetch ?? (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
     this.now = options.now ?? (() => performance.now());
@@ -136,16 +148,16 @@ export class AudioEngine {
     if (this.context?.state !== 'running') return 'locked';
     if (group === 'music') return this.music.state();
     if (this.playbackError && this.playbackErrorGroup === group) return 'start_failed';
-    const entries = this.groupSamples(group);
-    if (entries.some(sample => sample.loading || sample.decoding)) return 'loading';
-    if (entries.some(sample => sample.errorKind === 'download')) return 'download_failed';
-    if (entries.some(sample => sample.errorKind === 'decode')) return 'decode_failed';
-    return 'ready';
-  }
-
-  private groupSamples(group: AudioGroup): CachedSample[] {
-    const urls = new Set(Object.values(this.catalog).filter(cue => cue.group === group).flatMap(cue => [...cue.files]));
-    return [...urls].flatMap(url => { const sample = this.samples.get(url); return sample ? [sample] : []; });
+    let failed: AudioHudState = 'ready';
+    const urls = this.grouped.get(group);
+    if (urls) for (const url of urls) {
+      const sample = this.samples.get(url);
+      if (!sample) continue;
+      if (sample.loading || sample.decoding) return 'loading';
+      if (sample.errorKind === 'download') failed = 'download_failed';
+      if (sample.errorKind === 'decode' && failed === 'ready') failed = 'decode_failed';
+    }
+    return failed;
   }
 
   /** Call from a real key/pointer gesture. Preload never creates a context. */
@@ -172,13 +184,27 @@ export class AudioEngine {
         if (this.groups) for (const group of GROUPS) this.groups[group].disconnect();
         if (!this.context || this.context.state === 'closed') this.context = this.factory();
         this.master = this.context.createGain();
-        this.master.connect(this.context.destination);
-        const channel = (): GainNode => {
+        this.effectsUnderVoice?.disconnect();
+        this.reducingEffects = false;
+        this.effectsUnderVoice = hasLocalDialogue() ? this.context.createGain() : null;
+        this.effectsUnderVoice?.connect(this.master);
+        this.compressor?.disconnect();
+        this.compressor = this.context.createDynamicsCompressor?.() ?? null;
+        if (this.compressor) {
+          this.compressor.threshold.value = -5;
+          this.compressor.knee.value = 4;
+          this.compressor.ratio.value = 12;
+          this.compressor.attack.value = 0.003;
+          this.compressor.release.value = 0.12;
+          this.compressor.connect(this.context.destination);
+        }
+        this.master.connect(this.compressor ?? this.context.destination);
+        const channel = (target?: GainNode | null): GainNode => {
           const gain = this.context!.createGain();
-          gain.connect(this.master!);
+          gain.connect(target ?? this.master!);
           return gain;
         };
-        this.groups = { sfx: channel(), voice: channel(), ambient: channel(), music: channel() };
+        this.groups = { sfx: channel(this.effectsUnderVoice), voice: channel(), ambient: channel(), music: channel() };
         this.music.attach(this.context, this.groups.music);
         this.applyGains();
         if (this.diagnosticsEnabled) this.attachMeters();
@@ -257,7 +283,7 @@ export class AudioEngine {
     // replies now; the title's real gesture will decode these cached bytes.
     const ids = ['menu_move', 'menu_confirm', ...Object.keys(this.catalog).filter(id => id.startsWith('voice.') && id.endsWith('.select'))];
     const urls = [...new Set(ids.flatMap(id => [...(this.catalog[id]?.files ?? [])]))];
-    await this.loadMany(urls, false);
+    await this.loadForScene(urls);
     return this.preloadReport(urls);
   }
 
@@ -270,7 +296,16 @@ export class AudioEngine {
       if (selected && character && !selected.has(character)) continue;
       for (const file of cue.files) urls.add(file);
     }
-    await this.loadMany([...urls], false, onProgress);
+    // Keep short character-select lines. Drop unused decoded fight samples on roster change.
+    const keep = new Set(urls);
+    if (selected) for (const [id, cue] of Object.entries(this.catalog)) {
+      if (id.endsWith('.select')) for (const file of cue.files) keep.add(file);
+    }
+    if (selected) for (const [url, sample] of this.samples) {
+      if (!keep.has(url) && !sample.loading && !sample.decoding) this.samples.delete(url);
+    }
+    if (selected) await this.loadForScene([...urls], onProgress);
+    else await this.loadMany([...urls], false, onProgress);
     return this.preloadReport([...urls]);
   }
 
@@ -289,6 +324,12 @@ export class AudioEngine {
     if (this.downloads) await Promise.all(urls.map(url => this.downloads!.invalidate(url)));
     await this.loadMany(urls, true);
     return this.preloadReport(urls);
+  }
+
+  private async loadForScene(urls: readonly string[], progress?: (done: number, total: number) => void): Promise<void> {
+    const failed = urls.filter(url => this.samples.get(url)?.error);
+    if (this.downloads) await Promise.all(failed.map(url => this.downloads!.invalidate(url)));
+    await this.loadMany(urls, true, progress);
   }
 
   private async loadMany(urls: readonly string[], retry: boolean, onProgress?: (completed: number, total: number) => void): Promise<void> {
@@ -380,7 +421,17 @@ export class AudioEngine {
     this.playCue(kind);
   }
 
-  playEvent(event: FightAudioEvent): void {
+  /** The practice result menu pauses the mixer. Wait for the active skill, never for a queued line. */
+  skillVoicePlaying(player: 0 | 1): boolean {
+    if (this.paused || this.muted || !this.volume || !this.levels.voice) return false;
+    for (const s of this.playing.values()) {
+      if (s.group === 'voice' && s.player === player && !s.preview && !s.loop &&
+        this.catalog[s.cueId]?.finishThroughHit) return true;
+    }
+    return false;
+  }
+
+  playEvent(event: FightAudioEvent, effectsOnly = false): void {
     if (this.destroyed) return;
     if (event.phase === 'start' || event.phase === 'ko') this.interruptDailyVoice();
     if (event.phase === 'hit' || event.phase === 'block' || event.phase === 'throw') {
@@ -402,7 +453,10 @@ export class AudioEngine {
     // A known-bad exact voice file must not hide an available same-character generic shout.
     const hasVoice = (id: string) => !!this.catalog[id]?.files.some((file) => !this.samples.get(file)?.error);
     const preview = rosterCandidateEventCues(event, eventCues(event, hasVoice), hasVoice);
-    for (const cue of rosterReleaseEventCues(event, preview, hasVoice)) this.playCue(cue.id, cue.player === undefined ? {} : { player: cue.player });
+    for (const cue of rosterReleaseEventCues(event, preview, hasVoice)) {
+      if (effectsOnly && this.catalog[cue.id]?.group === 'voice') continue;
+      this.playCue(cue.id, cue.player === undefined ? {} : { player: cue.player });
+    }
   }
 
   /** Returns false when dropped/unavailable; old combat events are never queued. */
@@ -418,6 +472,13 @@ export class AudioEngine {
   /** Daily requests are dropped while another line is sounding; nothing is queued. */
   voiceBusy(): boolean {
     return this.hudState('voice') !== 'ready' || [...this.playing.values()].some(sound => sound.group === 'voice');
+  }
+
+  /** Check the actual loaded takes before choosing between two idle fighters. */
+  readyForChatter(cueId: string): boolean {
+    const cue = this.catalog[cueId];
+    return isDailyVoice(cueId) && cue?.group === 'voice' &&
+      cue.files.some(file => !!this.samples.get(file)?.buffer);
   }
 
   /** Exact active cue only; scene transitions may wait for selected words, never an unrelated voice. */
@@ -507,12 +568,12 @@ export class AudioEngine {
     if (this.muted) return this.drop(cueId, 'muted');
     if (this.volume === 0) return this.drop(cueId, 'master_zero');
     if (this.levels[cue.group] === 0) return this.drop(cueId, 'group_zero');
-    if (this.paused && !ui) return this.drop(cueId, 'paused');
+    if (this.background || (this.paused && !ui)) return this.drop(cueId, 'paused');
     if (!this.context || this.context.state !== 'running' || !this.groups) return this.drop(cueId, this.activationError?.kind ?? 'locked');
     if (cue.loop && [...this.playing.values()].some((sound) => sound.cueId === cueId)) return this.drop(cueId, 'loop_already_playing');
-    const key = `${cueId}:${options.player ?? 'global'}`;
+    const key = `${cueId}:${preview ? 'audition' : options.player ?? 'global'}`;
     const last = this.lastPlayed.get(key);
-    if (!cue.loop && last !== undefined && this.now() - last < (cue.cooldownMs ?? 0)) return this.drop(cueId, 'cooldown');
+    if (!preview && !cue.loop && last !== undefined && this.now() - last < (cue.cooldownMs ?? 0)) return this.drop(cueId, 'cooldown');
     const files = cue.files.filter((url) => !!this.samples.get(url)?.buffer);
     for (const file of cue.files) if (!this.samples.has(file)) void this.load(file);
     let buffer: AudioBuffer | undefined;
@@ -522,7 +583,7 @@ export class AudioEngine {
       const index = this.variants.get(key) ?? 0;
       selectedFile = files[index % files.length]!;
       buffer = this.samples.get(selectedFile)!.buffer!;
-      this.variants.set(key, index + 1);
+      // Commit the rotation only after priority checks and a successful source.start().
     } else if (cue.fallback && cue.group === 'sfx') {
       mode = 'synth';
       buffer = this.fallbackBuffers.get(cue.fallback);
@@ -534,7 +595,7 @@ export class AudioEngine {
       }
     }
     if (!buffer) return this.drop(cueId, 'sample_unavailable');
-    const spokenFileKey = selectedFile && cue.preserveSentence ? `${selectedFile}:${options.player ?? 'global'}` : null;
+    const spokenFileKey = selectedFile && !preview && cue.preserveSentence ? `${selectedFile}:${options.player ?? 'global'}` : null;
     const previousFileStart = spokenFileKey ? this.lastSpokenFile.get(spokenFileKey) : undefined;
     if (previousFileStart !== undefined && this.now() - previousFileStart < (cue.cooldownMs ?? 0)) {
       return this.drop(cueId, 'shared_dialogue_cooldown');
@@ -546,7 +607,9 @@ export class AudioEngine {
     try {
       source = this.context.createBufferSource();
       gain = this.context.createGain();
-      gain.gain.value = Math.max(0, Math.min(1.5, cue.gain ?? 0.7));
+      const hurtUnderCall = CREW_EDITION && cueId.endsWith('.hurt') && options.player !== undefined &&
+        this.skillVoicePlaying(options.player === 0 ? 1 : 0);
+      gain.gain.value = Math.max(0, Math.min(1.5, cue.gain ?? 0.7)) * (hurtUnderCall ? 0.54 : 1);
       source.buffer = buffer;
       source.loop = !!cue.loop;
       source.connect(gain).connect(this.groups[cue.group]);
@@ -562,12 +625,16 @@ export class AudioEngine {
       return this.playbackFailed(cueId, error);
     }
     if (this.playbackErrorGroup === cue.group) { this.playbackError = null; this.playbackErrorGroup = null; }
+    if (selectedFile) this.variants.set(key, ((this.variants.get(key) ?? 0) + 1) % files.length);
     this.lastPlayed.set(key, this.now());
     if (spokenFileKey) this.lastSpokenFile.set(spokenFileKey, this.now());
     if (mode === 'sample') this.sampledPlays++; else this.fallbackPlays++;
     this.trace('play', mode, cueId);
     this.updateMusicDuck();
     if (cue.group === 'voice' && selectedFile && sound) {
+      const previous = this.captionSoundId === null ? undefined : this.playing.get(this.captionSoundId);
+      if (previous && (previous.priority > sound.priority ||
+        (this.catalog[previous.cueId]?.preserveSentence && !cue.preserveSentence))) return true;
       this.captionSoundId = sound.id;
       const line: VoicePlayback = { cueId, file: selectedFile, ...(options.player === undefined ? {} : { player: options.player }), ...voiceLine(selectedFile), durationMs: buffer.duration * 1000 };
       this.notifyVoice(line);
@@ -610,6 +677,9 @@ export class AudioEngine {
         if (sound.group === 'voice' && sound.priority <= 10) this.stop(sound);
       }
       const speaker = [...this.playing.values()].filter((sound) => sound.group === 'voice' && sound.player === player);
+      // The impact effect has already played. A grunt must not replace the last syllable of a move.
+      if (cueId.endsWith('.hurt') && speaker.some(sound =>
+        this.catalog[sound.cueId]?.finishThroughHit || (sound.cueId === cueId && cue.rotateAcrossRounds))) return false;
       if (speaker.some((sound) => sound.priority > priority)) return false;
       if (speaker.some(sound => this.catalog[sound.cueId]?.preserveSentence && sound.priority >= priority)) return false;
       for (const sound of speaker) this.stop(sound);
@@ -618,6 +688,8 @@ export class AudioEngine {
     if (matching.length >= (cue.maxInstances ?? 3)) this.stop(matching[0]!);
     const group = [...this.playing.values()].filter((sound) => sound.group === cue.group);
     if (group.length < GROUP_LIMITS[cue.group]) return true;
+    // An overlapping system shout must not evict the finishing call or the losing fighter.
+    if (cueId === 'announcer.ko' && group.some(sound => this.catalog[sound.cueId]?.finishThroughHit)) return false;
     const quietest = group.reduce((chosen, sound) => sound.priority < chosen.priority ? sound : chosen);
     if (quietest.priority > priority) return false;
     this.stop(quietest);
@@ -625,18 +697,34 @@ export class AudioEngine {
   }
 
   private stop(sound: PlayingSound): void {
+    const param = sound.gain.gain;
+    if (this.context?.state === 'running' && !this.destroyed && !this.background && param.linearRampToValueAtTime) {
+      try {
+        const now = this.context.currentTime;
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(param.value, now);
+        param.linearRampToValueAtTime(0, now + 0.008);
+        sound.source.stop(now + 0.009);
+        this.forget(sound);
+        return; // onended disconnects the graph after the fade.
+      } catch { /* Already ended or context closed. */ }
+    }
     sound.source.onended = null;
     try { sound.source.stop(); } catch { /* Already ended. */ }
     this.release(sound);
   }
 
-  private release(sound: PlayingSound): void {
+  private forget(sound: PlayingSound): void {
     if (this.captionSoundId === sound.id) { this.captionSoundId = null; this.notifyVoice(null); }
     this.playing.delete(sound.id);
+    this.updateMusicDuck();
+  }
+
+  private release(sound: PlayingSound): void {
+    if (this.playing.has(sound.id)) this.forget(sound);
     sound.source.onended = null;
     sound.source.disconnect();
     sound.gain.disconnect();
-    this.updateMusicDuck();
   }
 
   stopAll(): void {
@@ -645,16 +733,22 @@ export class AudioEngine {
   }
 
   /** Round cleanup leaves the current music and its playback position intact. */
-  clearFightSounds(): void {
+  clearFightSounds(finishingPlayer?: 0 | 1 | null): void {
     this.previewVersion++;
-    for (const sound of [...this.playing.values()]) this.stop(sound);
+    for (const sound of [...this.playing.values()]) {
+      if (finishingPlayer != null && sound.player === finishingPlayer &&
+          sound.group === 'voice' && this.catalog[sound.cueId]?.finishThroughHit) continue;
+      this.stop(sound);
+    }
     this.loops.clear();
     this.lastPlayed.clear();
     this.lastSpokenFile.clear();
     this.eventKeys.clear();
     this.presentationKeys.clear();
-    this.variants.clear();
-    this.paused = false;
+    for (const key of this.variants.keys()) {
+      if (!this.catalog[key.slice(0, key.lastIndexOf(':'))]?.rotateAcrossRounds) this.variants.delete(key);
+    }
+    this.gamePaused = false;
     this.trace('control', 'stop_all');
     this.syncMusic();
   }
@@ -675,23 +769,38 @@ export class AudioEngine {
     this.master?.disconnect();
     const context = this.context;
     this.context = null;
+    this.compressor?.disconnect();
+    this.compressor = null;
+    this.effectsUnderVoice?.disconnect();
+    this.effectsUnderVoice = null;
     this.master = null;
     this.groups = null;
     try { if (context && context.state !== 'closed') await context.close(); } catch { /* Device may already have closed. */ }
   }
 
   pause(): void {
-    if (this.paused) return;
+    if (this.gamePaused) return;
+    this.gamePaused = true;
+    this.silence();
+  }
+
+  setBackground(value: boolean): void {
+    if (this.background === value) return;
+    this.background = value;
+    if (value) this.silence();
+    else { this.syncMusic(); this.restoreLoops(); }
+  }
+
+  private silence(): void {
     this.previewVersion++;
     this.music.cancelPreview();
-    this.paused = true;
     for (const sound of [...this.playing.values()]) this.stop(sound);
     this.syncMusic();
   }
 
   resume(): void {
-    if (!this.paused) return;
-    this.paused = false;
+    if (!this.gamePaused) return;
+    this.gamePaused = false;
     this.syncMusic();
     this.restoreLoops();
   }
@@ -784,8 +893,20 @@ export class AudioEngine {
     }
   }
 
-  private updateMusicDuck(): void { this.music.duck([...this.playing.values()].some(sound => sound.group === 'voice')); }
-  private syncMusic(): void { this.music.control(!this.destroyed && !this.muted && this.volume > 0 && this.levels.music > 0, this.paused); }
+  private updateMusicDuck(): void {
+    const voices = [...this.playing.values()].filter(sound => sound.group === 'voice');
+    this.music.duck(voices.length > 0);
+    const bus = this.effectsUnderVoice;
+    if (!bus || !this.context) return;
+    // Preserve full impact outside voiced actions. This bus is downstream of the player's level.
+    const focus = voices.some(sound => this.catalog[sound.cueId]?.finishThroughHit);
+    if (focus === this.reducingEffects) return;
+    this.reducingEffects = focus;
+    const at = this.context.currentTime;
+    bus.gain.cancelScheduledValues(at);
+    bus.gain.setTargetAtTime(focus ? 0.66 : 1, at, focus ? 0.012 : 0.085);
+  }
+  private syncMusic(): void { this.music.control(!this.background && !this.destroyed && !this.muted && this.volume > 0 && this.levels.music > 0, this.paused); }
 
   private save(): void {
     try { this.storage?.setItem(STORAGE_KEY, JSON.stringify({ muted: this.muted, volume: this.volume, groups: this.levels, characterChatter: this.chatter })); } catch { /* Storage may be disabled. */ }

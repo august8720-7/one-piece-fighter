@@ -38,6 +38,8 @@ export class MusicPlayer {
   request(id: string, level = 1): void {
     if (!this.catalog[id] || this.destroyed) return;
     this.cancelPreview();
+    // One new attempt per explicit scene request, never from the render loop.
+    if (this.failure || this.current?.error) { this.failure = null; this.clearStreams(); }
     this.desired = id; this.level = level;
     this.sync(); this.applyGain();
   }

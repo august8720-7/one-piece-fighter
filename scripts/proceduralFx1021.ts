@@ -1,5 +1,5 @@
 /** One live TS authority for the explicitly registered procedural production FX contract. */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -28,9 +28,14 @@ function sourcePath(relative: string): string {
 }
 function record(relative: string): FileReceipt { return { file: relative, sha256: digest(readFileSync(sourcePath(relative))) }; }
 function evidencePath(file: string): string {
-  const absolute = path.resolve(file), allowed = path.resolve('D:/one-piece-fighter-crossover-0922');
-  if (!absolute.startsWith(allowed + path.sep)) throw new Error('Acceptance evidence outside declared local D release root');
-  return absolute;
+  const absolute = path.resolve(file);
+  const historical = path.resolve('D:/one-piece-fighter-crossover-0922');
+  const current = path.resolve(ROOT, '../one-piece-fighter-crossover-0922');
+  const relocated = absolute.startsWith(historical + path.sep)
+    ? path.resolve(current, path.relative(historical, absolute)) : absolute;
+  if (!relocated.startsWith(current + path.sep) || realpathSync.native(relocated) !== relocated)
+    throw new Error('Acceptance evidence outside declared local D release root');
+  return relocated;
 }
 export function buildProceduralReceipt1021(inputs: ReceiptInputs) {
   if (inputs.characterId !== 'sanji') throw new Error('Only explicitly registered Sanji procedural FX may use this channel');
@@ -62,7 +67,8 @@ export function buildProceduralReceipt1021(inputs: ReceiptInputs) {
     'src/characters/sanji/def.ts', 'src/characters/sanji/moves.ts', 'src/render/animations.ts', 'src/render/fx/sanjiFullFx1021.ts',
     'src/render/fx/sanjiFootFireFx1019.ts', 'src/render/fx/sanjiHakiFx1019.ts', 'src/render/fx/gear5MaterialFx1017.ts',
     'src/render/fx/SkillEffects.ts', 'src/render/resourcePlan.ts', 'src/render/anime/entryGate.ts',
-    'scripts/proceduralFx1021.ts', 'scripts/proceduralFxBridge1021.mjs', 'scripts/build_delivery_assets.py', 'scripts/packagePages.mjs', 'package-lock.json']);
+    'scripts/proceduralFx1021.ts', 'scripts/proceduralFxBridge1021.mjs', 'scripts/build_delivery_assets.py', 'scripts/packagePages.mjs',
+    'scripts/portAssets.mjs', 'package-lock.json']);
   for (const source of [...Object.values(authorConfig.sources), uiSource]) {
     if (record(source.file).sha256 !== source.sha256) throw new Error(`Changed original source ${source.file}`);
     bound.add(source.file);

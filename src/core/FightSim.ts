@@ -1,11 +1,13 @@
+import { moveTable } from './moveLookup';
 import {
   GRAVITY,
+  ICE_TIME,
   GROUND_Y,
   LOGIC_FPS,
   MAX_FALL_SPEED,
-  MAX_SEPARATION,
-  STAGE_LEFT,
-  STAGE_RIGHT,
+  STANDARD_LIMITS,
+  WIDE_LIMITS,
+  type ArenaLimits,
   SUBPIXEL,
   px,
 } from './constants';
@@ -65,6 +67,10 @@ export interface TrainingOptions {
 export interface FightSimOptions {
   p1: FighterDef;
   p2: FighterDef;
+  /** Desktop duel lane. Omit for legacy replays and drills. */
+  wideStage?: boolean;
+  /** Add the close palm contact to Kuzan's fifth action, retaining ranged reflection. */
+  iceTime?: boolean;
   seed?: number;
   /** 回合开始前的冻结帧数（READY），默认 INTRO_FRAMES；测试可设 0 */
   introFrames?: number;
@@ -141,6 +147,7 @@ interface HitSpec {
 /** 本次确实相交的打击框/受击框中心；在任一方受击变换姿态之前保存。 */
 interface StrikeContact {
   move: MoveData;
+  overlap: Box;
   x: number;
   y: number;
 }
@@ -156,6 +163,7 @@ export class FightSim {
   readonly awakeningFeedback: [AwakeningFeedback | null, AwakeningFeedback | null] = [null, null];
   private frame = 0;
   private readonly fighters: [FighterState, FighterState];
+  private readonly throwRequests: [MoveData | null, MoveData | null] = [null, null];
   private projectiles: ProjectileState[] = [];
   private nextProjectileId = 1;
   private cameraX = 0;
@@ -168,6 +176,8 @@ export class FightSim {
   private readonly introFrames: number;
   private readonly roundTimeFrames: number;
   private readonly roundsToWin: number;
+  readonly limits: ArenaLimits;
+  readonly iceTimeEnabled: boolean;
   /** 本帧产生的事件（每帧清空） */
   readonly hits: HitEvent[] = [];
   private readonly projectileEndEvents: ProjectileEndEvent[] = [];
@@ -175,6 +185,8 @@ export class FightSim {
   training: TrainingOptions = { infiniteHp: false, infiniteMeter: false };
 
   constructor(private readonly opts: FightSimOptions) {
+    this.limits = opts.wideStage ? WIDE_LIMITS : STANDARD_LIMITS;
+    this.iceTimeEnabled = opts.iceTime === true;
     this.controlModes = [opts.controlModes?.[0] ?? 'classic', opts.controlModes?.[1] ?? 'classic'];
     this.rng = new Rng(opts.seed ?? 1);
     this.introFrames = opts.introFrames ?? INTRO_FRAMES;
@@ -182,7 +194,7 @@ export class FightSim {
     this.roundTimeFrames = rt < 0 ? -1 : rt * LOGIC_FPS;
     this.roundsToWin = opts.roundsToWin ?? ROUNDS_TO_WIN;
     this.timer = this.roundTimeFrames;
-    this.fighters = [createFighter(opts.p1, 0, px(-90), 1), createFighter(opts.p2, 1, px(90), -1)];
+    this.fighters = [createFighter(opts.p1, 0, -this.limits.start, 1), createFighter(opts.p2, 1, this.limits.start, -1)];
     if (this.introFrames === 0) this.phase = 'fight';
   }
 
@@ -226,13 +238,15 @@ export class FightSim {
 
   /** 重开一局：位置与血量复位，气槽保留（KOF 口径）。 */
   resetRound(): void {
+    this.cameraX = 0;
+    this.throwRequests[0] = this.throwRequests[1] = null;
     this.awakeningFeedback[0] = this.awakeningFeedback[1] = null;
     this.skillFeedback[0] = this.skillFeedback[1] = null;
     this.clearStepEvents();
     this.clearProjectiles('round_reset');
     const meters = [this.fighters[0].meter, this.fighters[1].meter];
-    this.fighters[0] = createFighter(this.opts.p1, 0, px(-90), 1);
-    this.fighters[1] = createFighter(this.opts.p2, 1, px(90), -1);
+    this.fighters[0] = createFighter(this.opts.p1, 0, -this.limits.start, 1);
+    this.fighters[1] = createFighter(this.opts.p2, 1, this.limits.start, -1);
     this.fighters[0].meter = meters[0]!;
     this.fighters[1].meter = meters[1]!;
     this.timer = this.roundTimeFrames;
@@ -251,11 +265,13 @@ export class FightSim {
 
   /** 训练模式：把双方拉回初始位置与中立状态，保留血量与气。 */
   resetPositions(): void {
+    this.awakeningFeedback[0] = this.awakeningFeedback[1] = null;
+    this.cameraX = 0;
     this.skillFeedback[0] = this.skillFeedback[1] = null;
     this.clearStepEvents();
     this.clearProjectiles('position_reset');
     for (const f of this.fighters) {
-      const fresh = createFighter(f.def, f.player, f.player === 0 ? px(-90) : px(90), f.player === 0 ? 1 : -1);
+      const fresh = createFighter(f.def, f.player, f.player === 0 ? -this.limits.start : this.limits.start, f.player === 0 ? 1 : -1);
       fresh.hp = f.hp;
       fresh.meter = f.meter;
       this.fighters[f.player] = fresh;
@@ -265,6 +281,7 @@ export class FightSim {
   private setPhase(p: Phase): void {
     this.phase = p;
     this.phaseFrame = 0;
+    if (p !== 'fight' && this.iceTimeEnabled) for (const f of this.fighters) delete f.iceTime;
     if (p === 'round_end' || p === 'match_end') this.clearProjectiles('round_end');
   }
 
@@ -318,21 +335,37 @@ export class FightSim {
     }
 
     if (this.phase === 'fight') this.applyTraining();
-    this.cameraX = (f1.x + f2.x) >> 1;
+    this.cameraX = Math.trunc((f1.x + f2.x) / 2);
     this.frame++;
   }
 
   private stepFight(f1: FighterState, f2: FighterState, input: InputFrame): void {
+    const beforeA = f1.x, beforeB = f2.x;
     // Gear5 expires before accepting this tick's inputs; its clock includes hitstop.
     for (const f of this.fighters) {
+      // Both fighters see the start-of-step state, even when a normal throw
+      // changes the opponent's state before their turn to consume input.
+      if (NEUTRAL.has(f.state) && f.comboHits > 0) {
+        f.comboHits = 0;
+        f.comboDamage = 0;
+      }
       if (f.form === 'gear5' && !f.formExitPending && --f.formFrames <= 0) {
         f.formFrames = 0;
         f.formExitPending = true;
       }
     }
     // 1. 输入 → 状态（hitstop 中冻结）；持续效果计时
-    this.updateFighter(f1, f2, input.p1, input.repressed?.[0]);
-    this.updateFighter(f2, f1, input.p2, input.repressed?.[1]);
+    this.throwRequests[0] = this.throwRequests[1] = null;
+    // The held player must consume this step before release. Otherwise only a P2
+    // victim gets an extra hit_air tick on the thrower's release frame.
+    if (f1.state === 'throw' && f2.state === 'thrown') {
+      this.updateFighter(f2, f1, input.p2, input.repressed?.[1]);
+      this.updateFighter(f1, f2, input.p1, input.repressed?.[0]);
+    } else {
+      this.updateFighter(f1, f2, input.p1, input.repressed?.[0]);
+      this.updateFighter(f2, f1, input.p2, input.repressed?.[1]);
+    }
+    if (this.throwRequests[0] || this.throwRequests[1]) this.resolveNormalThrows(f1, f2);
     this.tickStatus(f1);
     this.tickStatus(f2);
 
@@ -343,19 +376,24 @@ export class FightSim {
     this.holdThrown(f2, f1);
 
     // 3. 指令投抓取 → 打击判定（同帧双向，支持相杀）→ 飞行道具
-    this.detectGrab(f1, f2);
-    this.detectGrab(f2, f1);
+    // Resolve both eligibility checks before either grab can change the other fighter's state.
+    const grab1 = this.detectGrab(f1, f2);
+    const grab2 = this.detectGrab(f2, f1);
+    if (grab1 && grab2) this.separateThrow(f1, f2, grab1, true);
+    else if (grab1) this.startThrow(f1, f2, grab1);
+    else if (grab2) this.startThrow(f2, f1, grab2);
     const hit1 = this.detectStrike(f1, f2);
     const hit2 = this.detectStrike(f2, f1);
     if (hit1) this.applyHit(f1, f2, this.specFromMove(f1, hit1.move), hit1);
     if (hit2) this.applyHit(f2, f1, this.specFromMove(f2, hit2.move), hit2);
     this.updateProjectiles();
+    if (this.iceTimeEnabled) this.resolveIceTime(f1,f2);
 
     // 4. 物理与约束
     if (f1.hitstop === 0) this.physics(f1);
     if (f2.hitstop === 0) this.physics(f2);
     this.separatePushboxes(f1, f2);
-    this.clampToStage(f1, f2);
+    this.clampToStage(f1, f2, beforeA, beforeB);
     updateFacing(f1, f2);
 
     // 5. KO：一击必定击飞，落地后进入 ko
@@ -390,8 +428,9 @@ export class FightSim {
     if (this.timer > 0) {
       this.timer--;
       if (this.timer === 0) {
-        const a = this.fighters[0].hp;
-        const b = this.fighters[1].hp;
+        // Compare remaining fractions exactly even for different starting health.
+        const a = f1.hp * f2.def.maxHp;
+        const b = f2.hp * f1.def.maxHp;
         this.roundWinner = a === b ? null : a > b ? 0 : 1;
         this.setPhase('round_end');
       }
@@ -480,7 +519,7 @@ export class FightSim {
     if (f.airborne || !THROWABLE.has(f.state)) return false;
     if (f.state === 'attack') {
       const m = this.move(f);
-      if (m?.dodge && m.invuln && f.stateFrame < m.invuln) return false;
+      if (m?.invuln && f.stateFrame < m.invuln && (m.dodge || m.type === 'super' || m.type === 'ultimate')) return false;
     }
     return true;
   }
@@ -517,16 +556,12 @@ export class FightSim {
   move(f: FighterState): MoveData | null {
     if (!f.moveId) return null;
     // Resolve locked IDs, never remap an already-started move on expiry.
-    return f.def.moves.find((m) => m.id === f.moveId)
-      ?? f.def.gear5?.moves.find(m => m.id === f.moveId)
-      ?? (f.def.gear5?.awakening.id === f.moveId ? f.def.gear5.awakening : null);
+    return moveTable(f.def).locked.get(f.moveId) ?? null;
   }
 
   /** Current selectable table shared by input, CPU and UI; does not mutate base data. */
   effectiveMoves(f: FighterState): readonly MoveData[] {
-    if (f.form !== 'gear5' || !f.def.gear5) return f.def.moves;
-    const { moves, replacements } = f.def.gear5;
-    return f.def.moves.map(m => moves.find(candidate => candidate.id === replacements[m.id]) ?? m);
+    return f.form === 'gear5' ? moveTable(f.def).form : f.def.moves;
   }
 
   awakeningAvailability(player: PlayerIndex): AwakeningReason {
@@ -563,9 +598,14 @@ export class FightSim {
 
   private canCancel(f: FighterState, from: MoveData, to: MoveData): boolean {
     if (f.formExitPending) return false;
+    if (this.iceTimeEnabled && from.id==='sp_ice_mirror' && this.fighters[1-f.player]!.iceTime?.caster===f.player)
+      return to.id==='sp_ice_blade';
     if (from.id.startsWith('g5_')) return from.id === 'g5_elastic_rush' && to.id === 'g5_bounce_slam'
       && f.hasHit && f.stateFrame <= f.cancelUntil;
-    if (to.id.startsWith('g5_')) return false;
+    if (to.id.startsWith('g5_')) {
+      // Ordinary ground cancels already require contact; a blocked commitment is punishable too.
+      return f.form === 'gear5' && !f.airborne && (from.type === 'normal' || from.type === 'command_normal');
+    }
     return MOVE_RANK[to.type] > MOVE_RANK[from.type] || (from.chain?.includes(to.id) ?? false);
   }
 
@@ -601,10 +641,10 @@ export class FightSim {
     return { moveId: m?.id ?? '', available: reason === 'ready', reason };
   }
 
-  private skillMove(f: FighterState, slot: number): MoveData | null {
-    const id = Number.isInteger(slot) && slot >= 0 && slot < SKILL_BUTTONS.length ? f.def.skillSlots?.[slot] : undefined;
-    const replaced = f.form === 'gear5' ? f.def.gear5?.replacements[id ?? ''] ?? id : id;
-    return this.effectiveMoves(f).find(m => m.id === replaced && !!m.input.motion) ?? null;
+  skillMove(f: FighterState, slot: number): MoveData | null {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= SKILL_BUTTONS.length) return null;
+    const table = moveTable(f.def);
+    return (f.form === 'gear5' ? table.formSlots : table.baseSlots)[slot] ?? null;
   }
 
   private skillMoveReason(f: FighterState, m: MoveData, from: MoveData | null): SkillReason {
@@ -693,11 +733,6 @@ export class FightSim {
       if (slot >= 0) this.skillFeedback[f.player] = { slot, frame: this.frame, reason: this.skillAvailability(f.player, slot).reason };
     }
 
-    if (NEUTRAL.has(f.state) && f.comboHits > 0) {
-      f.comboHits = 0;
-      f.comboDamage = 0;
-    }
-
     // 打击定格：世界冻结，缓冲也冻结
     if (f.hitstop > 0) {
       f.hitstop--;
@@ -711,20 +746,17 @@ export class FightSim {
     switch (f.state) {
       case 'hit_stand':
       case 'hit_crouch':
-        f.stun--;
-        if (f.stun <= 0) setState(f, f.state === 'hit_crouch' ? 'crouch' : 'idle');
-        else f.stateFrame++;
-        return;
       case 'block_stand':
       case 'block_crouch': {
         f.stun--;
         const crouch = has(bits, Btn.Down);
-        if (f.stun <= 0) setState(f, crouch ? 'crouch' : 'idle');
-        else {
-          const want: StateId = crouch ? 'block_crouch' : 'block_stand';
-          if (f.state !== want) f.state = want;
-          f.stateFrame++;
+        if (f.stun <= 0) {
+          if (f.iceTime) delete f.iceTime;
+          setState(f, crouch ? 'crouch' : 'idle');
+          break;
         }
+        if (f.state === 'block_stand' || f.state === 'block_crouch') f.state = crouch ? 'block_crouch' : 'block_stand';
+        f.stateFrame++;
         return;
       }
       case 'hit_air':
@@ -736,15 +768,17 @@ export class FightSim {
         return;
       case 'getup':
         f.stateFrame++;
-        if (f.stateFrame >= GETUP_FRAMES) setState(f, 'idle');
-        return;
+        if (f.stateFrame < GETUP_FRAMES) return;
+        setState(f, 'idle');
+        break;
       case 'ko':
       case 'thrown':
         return;
       case 'throw_tech':
         f.stateFrame++;
-        if (f.stateFrame >= THROW_TECH_FRAMES) setState(f, 'idle');
-        return;
+        if (f.stateFrame < THROW_TECH_FRAMES) return;
+        setState(f, 'idle');
+        break;
       case 'throw':
         this.tickThrow(f, opp);
         return;
@@ -762,8 +796,9 @@ export class FightSim {
       }
       case 'landing':
         f.stateFrame++;
-        if (f.stateFrame >= LANDING_FRAMES) setState(f, 'idle');
-        return;
+        if (f.stateFrame < LANDING_FRAMES) return;
+        setState(f, 'idle');
+        break;
       case 'backdash': {
         f.stateFrame++;
         const remain = mv.backdashFrames - f.stateFrame;
@@ -873,7 +908,7 @@ export class FightSim {
    * 搓招优先于投技：贴身 236+C 必须出特殊技而不是投（KOF 口径）。
    * from 非空表示取消：只允许更高等级或 chain 列表内的目标，且不允许普通投。
    */
-  private tryAttack(f: FighterState, opp: FighterState, intent: AttackIntent | null, from: MoveData | null): boolean {
+  private tryAttack(f: FighterState, opp: FighterState, intent: AttackIntent | null, from: MoveData | null, allowThrow = true): boolean {
     if (!intent || f.formExitPending) return false;
     if (intent.skillSlot !== undefined) {
       if (this.controlModes[f.player] !== 'simple') return false;
@@ -910,13 +945,13 @@ export class FightSim {
       }
     }
 
-    if (!from && stance === 'stand' && h !== 0) {
+    if (allowThrow && !from && stance === 'stand' && h !== 0) {
       for (const m of f.def.moves) {
         if (m.type !== 'throw' || !m.throwData) continue;
         const wantDir = h === 1 ? 6 : 4;
         if (m.input.direction !== wantDir || !(pressed & m.input.button)) continue;
-        if (dist <= px(m.throwData.range) && this.isThrowable(opp)) {
-          this.startThrow(f, opp, m);
+        if (dist <= px(m.throwData.range)) {
+          this.throwRequests[f.player] = m;
           return true;
         }
       }
@@ -991,6 +1026,19 @@ export class FightSim {
 
   // ---------- 投技 ----------
 
+  /** Both inputs have been consumed. A jump or protected startup must beat a
+   * grab from either side. Keep the normal directional strike on a missed grab. */
+  private resolveNormalThrows(a: FighterState, b: FighterState): void {
+    const [first, second] = this.throwRequests;
+    if (first && second) {
+      this.separateThrow(a, b, first, true);
+      return;
+    }
+    const att = first ? a : b, def = first ? b : a;
+    if (this.isThrowable(def)) this.startThrow(att, def, (first ?? second)!);
+    else this.tryAttack(att, def, att.buffered, null, false);
+  }
+
   private startThrow(att: FighterState, def: FighterState, m: MoveData): void {
     const defenderBefore = this.defenderBefore(def);
     att.moveId = m.id;
@@ -1021,8 +1069,8 @@ export class FightSim {
       // All existing throws remain on the original path unless their data opts in.
       const attackerHalf = (att.def.pushboxStand[2] * SUBPIXEL) >> 1;
       const defenderHalf = (def.def.pushboxStand[2] * SUBPIXEL) >> 1;
-      const minX = Math.max(STAGE_LEFT + attackerHalf, STAGE_LEFT + defenderHalf - offset);
-      const maxX = Math.min(STAGE_RIGHT - attackerHalf, STAGE_RIGHT - defenderHalf - offset);
+      const minX = Math.max(this.limits.left + attackerHalf, this.limits.left + defenderHalf - offset);
+      const maxX = Math.min(this.limits.right - attackerHalf, this.limits.right - defenderHalf - offset);
       att.x = Math.max(minX, Math.min(maxX, att.x));
     }
     def.x = att.x + offset;
@@ -1037,12 +1085,20 @@ export class FightSim {
     if (!m?.throwData || m.throwData.techWindow === 0 || att.stateFrame > m.throwData.techWindow) return;
     const defPressed = def.bits & ~def.prevBits;
     if (!(defPressed & (Btn.C | Btn.D))) return;
-    att.moveId = null;
+    this.separateThrow(att, def, m, false);
+  }
+
+  /** Simultaneous grabs clash before a capture exists. This does not open a tech window on a successful grab. */
+  private separateThrow(att: FighterState, def: FighterState, move: MoveData, simultaneous: boolean): void {
+    att.moveId = def.moveId = null;
+    att.buffered = def.buffered = null;
+    att.bufferTtl = def.bufferTtl = 0;
     setState(att, 'throw_tech');
     setState(def, 'throw_tech');
     att.vx = -att.facing * px(3);
     def.vx = att.facing * px(3);
-    this.pushEvent('tech', att, def, m.id, 0, false, false, def.x, def.y - px(70));
+    const x = simultaneous ? Math.trunc((att.x + def.x) / 2) : def.x;
+    this.pushEvent('tech', att, def, move.id, 0, false, false, x, def.y - px(70));
   }
 
   private tickThrow(att: FighterState, def: FighterState): void {
@@ -1090,17 +1146,77 @@ export class FightSim {
   }
 
   /** 指令投：attack 状态中带 throwData 的招式，抓取框碰到可抓对手的 pushbox 即抓住。 */
-  private detectGrab(att: FighterState, def: FighterState): void {
-    if (att.state !== 'attack' || att.hitstop > 0) return;
+  private detectGrab(att: FighterState, def: FighterState): MoveData | null {
+    if (att.state !== 'attack' || att.hitstop > 0) return null;
     const m = this.move(att);
-    if (!m?.throwData || m.reflect) return;
+    if (!m?.throwData || m.reflect) return null;
     const boxes = this.hitboxes(att);
-    if (boxes.length === 0 || !this.isThrowable(def)) return;
+    if (boxes.length === 0 || !this.isThrowable(def)) return null;
     const pb = this.pushbox(def);
-    if (boxes.some((b) => overlaps(b, pb))) this.startThrow(att, def, m);
+    return boxes.some((b) => overlaps(b, pb)) ? m : null;
   }
 
   // ---------- 打击 ----------
+
+  /** The published art has a palm at (+43.58,-73.61). Its small touch
+   * region is intentionally distinct from the much larger missile reflector. */
+  private iceTouch(att:FighterState, def:FighterState): Box | null {
+    if (att.def.id!=='aokiji' || att.moveId!=='sp_ice_mirror' || att.state!=='attack' ||
+        att.hitstop || att.hasHit || !this.currentFrame(att)?.hitboxes?.length ||
+        def.airborne || def.hp<=0 || def.hitstop || def.iceTime ||
+        (def.iceImmuneUntil??0)>this.frame || this.isStrikeInvulnerable(def) ||
+        this.hasArmor(def) || !THROWABLE.has(def.state)) return null;
+    const palm=toWorldBox([30,-84,20,28],att.x,att.y,att.facing);
+    const body=this.pushbox(def);
+    if (!overlaps(palm,body))return null;
+    for(const hurt of this.hurtboxes(def)){
+      const x=Math.max(palm.x,hurt.x,body.x),y=Math.max(palm.y,hurt.y,body.y);
+      const w=Math.min(palm.x+palm.w,hurt.x+hurt.w,body.x+body.w)-x;
+      const h=Math.min(palm.y+palm.h,hurt.y+hurt.h,body.y+body.h)-y;
+      if(w>0 && h>0)return {x,y,w,h};
+    }
+    return null;
+  }
+
+  private resolveIceTime(a:FighterState,b:FighterState):void {
+    const first=this.iceTouch(a,b),second=this.iceTouch(b,a);
+    const box=first??second;
+    if (!box)return;
+    if (first && second) {
+      // A simultaneous touch has no player-order advantage.
+      a.hasHit=b.hasHit=true;
+      a.hitstop=b.hitstop=ICE_TIME.stop;
+      this.pushEvent('clash',a,b,'sp_ice_mirror',0,false,false,Math.trunc((a.x+b.x)/2),-px(72));
+      return;
+    }
+    const att=first?a:b, def=first?b:a;
+    const before=this.defenderBefore(def);
+    const guarded=this.isGuarding(def);
+    const cx=box.x+(box.w>>1),cy=box.y+(box.h>>1);
+    att.hasHit=true;
+    att.hitMask|=1<<1;
+    att.cancelUntil=guarded?-1:att.stateFrame+40;
+    att.hitstop=def.hitstop=guarded?4:ICE_TIME.stop;
+    def.vx=def.vy=0;
+    def.groundPushbackFrom=null;
+    def.moveId=null;
+    def.buffered=null;
+    def.bufferTtl=0;
+    const crouching=this.stance(def)==='crouch';
+    if (guarded) {
+      def.justBlocked=true;
+      def.stun=ICE_TIME.guard;
+      setState(def,crouching?'block_crouch':'block_stand');
+    } else {
+      def.iceTime={since:this.frame,dx:cx-def.x,dy:cy-def.y,caster:att.player};
+      def.iceImmuneUntil=this.frame+ICE_TIME.immunity;
+      def.justHit=true;
+      def.stun=ICE_TIME.hold;
+      setState(def,crouching?'hit_crouch':'hit_stand');
+    }
+    // Frozen contact is control, not a free damage tick, meter gain or combo count.
+    this.pushEvent(guarded?'block':'hit',att,def,'sp_ice_mirror',0,false,false,cx,cy,before,box);
+  }
 
   private detectStrike(att: FighterState, def: FighterState): StrikeContact | null {
     if (att.state !== 'attack' || att.hitstop > 0) return null;
@@ -1114,7 +1230,8 @@ export class FightSim {
       const top = Math.max(hb.y, hu.y);
       const right = Math.min(hb.x + hb.w, hu.x + hu.w);
       const bottom = Math.min(hb.y + hb.h, hu.y + hu.h);
-      return { move: m, x: left + ((right - left) >> 1), y: top + ((bottom - top) >> 1) };
+      return { move: m, x: left + ((right - left) >> 1), y: top + ((bottom - top) >> 1),
+        overlap: { x: left, y: top, w: right - left, h: bottom - top } };
     }
     return null;
   }
@@ -1165,6 +1282,7 @@ export class FightSim {
   /** 统一命中结算：招式或飞行道具 → 防御 / 霸体 / 命中。 */
   private applyHit(att: FighterState, def: FighterState, spec: HitSpec, contact?: StrikeContact): void {
     const defenderBefore = this.defenderBefore(def);
+    if (def.iceTime) delete def.iceTime;
     const proj = spec.projectile;
     let ex: number;
     let ey: number;
@@ -1183,11 +1301,12 @@ export class FightSim {
       att.cancelUntil = att.stateFrame + (m?.cancelWindow ?? DEFAULT_CANCEL_WINDOW);
       if (m?.id.startsWith('g5_')) { att.hasHit = false; att.cancelUntil = -1; }
     }
-    const dir: 1 | -1 = proj ? (proj.vx >= 0 ? 1 : -1) : att.facing;
+    const dir: 1 | -1 = !proj ? att.facing : proj.vx === 0 ? proj.facing : proj.vx > 0 ? 1 : -1;
+    // Concurrent contacts share the longer stop. A later hit must not shorten a pending stop.
+    if (!proj) att.hitstop = Math.max(att.hitstop, spec.hitstop);
 
     if (this.canBlock(def, spec.guard)) {
-      if (!proj) att.hitstop = spec.hitstop;
-      def.hitstop = spec.hitstop;
+      def.hitstop = Math.max(def.hitstop, spec.hitstop);
       def.justBlocked = true;
       def.stun = spec.blockstun;
       def.vx = ((px(spec.knockback.x) * BLOCK_PUSHBACK_NUM) >> 3) * dir;
@@ -1195,7 +1314,7 @@ export class FightSim {
       setState(def, has(def.bits, Btn.Down) ? 'block_crouch' : 'block_stand');
       this.gainMeter(att, spec.damage >> 4);
       this.gainMeter(def, 4);
-      this.pushEvent('block', att, def, spec.moveId, 0, false, !!proj, ex, ey, defenderBefore);
+      this.pushEvent('block', att, def, spec.moveId, 0, false, !!proj, ex, ey, defenderBefore, contact?.overlap);
       return;
     }
 
@@ -1205,18 +1324,18 @@ export class FightSim {
       def.armorBroken = true;
       def.hp -= damage;
       def.justHit = true;
-      if (!proj) att.hitstop = spec.hitstop;
-      def.hitstop = spec.hitstop >> 1;
+      def.hitstop = Math.max(def.hitstop, spec.hitstop >> 1);
       if (spec.burn) this.applyBurn(def, spec.burn);
       this.gainMeter(att, (damage * 3) >> 3);
       this.gainMeter(def, damage >> 3);
-      this.pushEvent('armor', att, def, spec.moveId, damage, false, !!proj, ex, ey, defenderBefore);
+      this.pushEvent('armor', att, def, spec.moveId, damage, false, !!proj, ex, ey, defenderBefore, contact?.overlap);
       return;
     }
 
     const defMove = this.move(def);
     const counter = def.state === 'attack' && !!defMove && inStartupOrActive(defMove, def.stateFrame);
-    if (!proj && spec.moveId === 'g5_elastic_rush' && this.currentFrame(att)?.hitId === 3) {
+    const rushFinish = !proj && spec.moveId === 'g5_elastic_rush' && this.currentFrame(att)?.hitId === 3;
+    if (rushFinish) {
       att.hasHit = true;
       att.cancelUntil = att.stateFrame + 8;
     }
@@ -1224,10 +1343,9 @@ export class FightSim {
     def.comboHits = IN_COMBO.has(def.state) ? def.comboHits + 1 : 1;
     let damage = scaledDamage(this.attackDamage(att, spec.damage), def.comboHits);
     if (counter) damage = (damage * 5) >> 2;
-    def.comboDamage += damage;
+    def.comboDamage = def.comboHits === 1 ? damage : def.comboDamage + damage;
 
-    if (!proj) att.hitstop = spec.hitstop;
-    def.hitstop = spec.hitstop;
+    def.hitstop = Math.max(def.hitstop, spec.hitstop);
     def.hp -= damage;
     def.justHit = true;
     def.moveId = null;
@@ -1235,7 +1353,8 @@ export class FightSim {
     this.gainMeter(def, damage >> 3);
     if (spec.burn) this.applyBurn(def, spec.burn);
 
-    const hitstun = spec.hitstun + (counter ? COUNTER_BONUS_STUN : 0);
+    // The last punch gives a quick slam three extra ticks. Late cancels can still be guarded.
+    const hitstun = spec.hitstun + (rushFinish ? 3 : 0) + (counter ? COUNTER_BONUS_STUN : 0);
     const launch = spec.knockback.y !== 0 || def.airborne || spec.knockdown;
     if (launch) {
       if (!def.airborne) def.juggle = 1;
@@ -1254,7 +1373,7 @@ export class FightSim {
       def.stun = hitstun;
       setState(def, this.stance(def) === 'crouch' ? 'hit_crouch' : 'hit_stand');
     }
-    this.pushEvent('hit', att, def, spec.moveId, damage, counter, !!proj, ex, ey, defenderBefore);
+    this.pushEvent('hit', att, def, spec.moveId, damage, counter, !!proj, ex, ey, defenderBefore, contact?.overlap);
   }
 
   // ---------- 飞行道具 ----------
@@ -1292,6 +1411,10 @@ export class FightSim {
         ttl: s.ttl,
         box: s.box,
         durability: s.durability ?? 1,
+        knockdown: m.knockdown ?? false,
+        wallBounce: m.wallBounce ?? false,
+        armorBreak: m.armorBreak ?? false,
+        attackType: m.type,
         damage: s.damage ?? m.damage,
         guard: s.guard ?? m.guard,
         hitstun: s.hitstun ?? m.hitstun,
@@ -1327,7 +1450,7 @@ export class FightSim {
         this.endProjectile(p, 'ground');
         continue;
       }
-      if (p.x < STAGE_LEFT - px(80) || p.x > STAGE_RIGHT + px(80)) {
+      if (p.x < this.limits.left - px(80) || p.x > this.limits.right + px(80)) {
         this.endProjectile(p, 'out_of_bounds');
         continue;
       }
@@ -1380,26 +1503,32 @@ export class FightSim {
         }
       }
 
-      // 命中（打击定格中的对手也会被道具命中，与角色打击一致）
+      // A durable projectile can still clash. It cannot repeatedly damage the
+      // same target while overlapping, even if that fighter is in hitstop.
+      if (p.contacted === def.player) {
+        survivors.push(p);
+        continue;
+      }
       const hurts = this.hurtboxes(def, false);
       if (hurts.some((h) => overlaps(h, box))) {
         const blocked = this.canBlock(def, p.guard);
         this.applyHit(att, def, {
           moveId: p.moveId,
           moveInstance: p.moveInstance,
-          type: 'special',
+          type: p.attackType ?? 'special',
           damage: p.damage,
           guard: p.guard,
           hitstun: p.hitstun,
           blockstun: p.blockstun,
           hitstop: p.hitstop,
           knockback: p.knockback,
-          knockdown: false,
-          wallBounce: false,
+          knockdown: p.knockdown ?? false,
+          wallBounce: p.wallBounce ?? false,
           burn: p.burn,
-          armorBreak: false,
+          armorBreak: p.armorBreak ?? false,
           projectile: p,
         });
+        p.contacted = def.player;
         p.durability--;
         if (p.durability <= 0) {
           this.endProjectile(p, blocked ? 'block' : 'hit');
@@ -1430,9 +1559,11 @@ export class FightSim {
     x: number,
     y: number,
     defenderBefore?: HitEvent['defenderBefore'],
+    overlap?: Box,
   ): void {
     this.hits.push({
       frame: this.frame,
+      ...(overlap ? { overlap } : {}),
       ...(defenderBefore ? { defenderBefore } : {}),
       kind,
       attacker: att.player,
@@ -1494,8 +1625,8 @@ export class FightSim {
         (f.state === 'hit_stand' || f.state === 'hit_crouch' || f.state === 'block_stand' || f.state === 'block_crouch')) {
       const halfW = (f.def.pushboxStand[2] * SUBPIXEL) >> 1;
       const overflow = f.vx > 0
-        ? Math.max(0, f.x - (STAGE_RIGHT - halfW))
-        : Math.min(0, f.x - (STAGE_LEFT + halfW));
+        ? Math.max(0, f.x - (this.limits.right - halfW))
+        : Math.min(0, f.x - (this.limits.left + halfW));
       const blocked = Math.sign(overflow) * Math.min(Math.abs(overflow), Math.abs(f.vx));
       f.x -= blocked;
       this.fighters[f.groundPushbackFrom].x -= blocked;
@@ -1545,52 +1676,54 @@ export class FightSim {
     if (!overlaps(boxA, boxB)) return;
     const ox = overlapX(boxA, boxB);
     if (isRolling(a) !== isRolling(b)) return;
+    if (!!a.iceTime !== !!b.iceTime) {
+      const fixed=a.iceTime?a:b, free=a.iceTime?b:a;
+      free.x+=free.x<fixed.x?-ox:ox;
+      return;
+    }
     if (a.airborne !== b.airborne) {
       const air = a.airborne ? a : b;
       const ground = a.airborne ? b : a;
-      air.x += air.x <= ground.x ? -ox : ox;
+      air.x += air.x === ground.x ? -air.facing * ox : air.x < ground.x ? -ox : ox;
       return;
     }
-    const half = ox >> 1;
-    if (a.x <= b.x) {
-      a.x -= half;
-      b.x += ox - half;
-    } else {
-      a.x += half;
-      b.x -= ox - half;
-    }
+    splitCorrection(a, b, ox);
   }
 
-  private clampToStage(a: FighterState, b: FighterState): void {
+  private clampToStage(a: FighterState, b: FighterState, beforeA: number, beforeB: number): void {
+    const {left, right, separation} = this.limits;
     for (const f of [a, b]) {
       const halfW = (f.def.pushboxStand[2] * SUBPIXEL) >> 1;
       let wall = 0;
-      if (f.x - halfW < STAGE_LEFT) {
-        f.x = STAGE_LEFT + halfW;
+      if (f.x - halfW < left) {
+        f.x = left + halfW;
         wall = -1;
-      } else if (f.x + halfW > STAGE_RIGHT) {
-        f.x = STAGE_RIGHT - halfW;
+      } else if (f.x + halfW > right) {
+        f.x = right - halfW;
         wall = 1;
       }
       if (wall !== 0 && f.state === 'hit_air' && f.wallBounce && Math.sign(f.vx) === wall) {
         f.wallBounce = false;
-        f.vx = -((f.vx * WALL_BOUNCE_NUM) >> 3);
+        f.vx = -Math.trunc(f.vx * WALL_BOUNCE_NUM / 8);
         f.vy = Math.min(f.vy, px(-5));
       } else if (wall !== 0 && f.airborne && Math.sign(f.vx) === wall) {
         f.vx = 0;
       }
     }
     const dist = Math.abs(a.x - b.x);
-    if (dist > MAX_SEPARATION) {
-      const over = dist - MAX_SEPARATION;
-      if (a.x < b.x) {
-        a.x += over >> 1;
-        b.x -= over - (over >> 1);
-      } else {
-        a.x -= over >> 1;
-        b.x += over - (over >> 1);
-      }
-    }
+    if (dist <= separation) return;
+    if (this.limits === STANDARD_LIMITS) return splitCorrection(a, b, separation - dist);
+    // Give back only the outward displacement. A stationary rival must not be
+    // pulled along when one player holds back at maximum distance.
+    const sign = a.x < b.x ? 1 : -1;
+    const retreatA = Math.max(0,(beforeA - a.x) * sign);
+    const retreatB = Math.max(0,(b.x - beforeB) * sign);
+    const excess = dist - separation;
+    const total = retreatA + retreatB;
+    if (total < excess) return splitCorrection(a, b, -excess);
+    const share = Math.round(excess * retreatA / total);
+    a.x += sign * share;
+    b.x -= sign * (excess - share);
   }
 }
 
@@ -1662,8 +1795,19 @@ function isRolling(f: FighterState): boolean {
   return f.state === 'roll_fwd' || f.state === 'roll_back';
 }
 
+/** Preserve the exact gap. The fighter farther from centre takes the odd
+ * subpixel, so neither player number nor screen direction breaks a tie. */
+function splitCorrection(a: FighterState, b: FighterState, distance: number): void {
+  const sign = a.x === b.x ? a.facing : a.x < b.x ? 1 : -1;
+  const half = Math.trunc(distance / 2);
+  const first = Math.abs(a.x) > Math.abs(b.x) ? distance - half : half;
+  a.x -= sign * first;
+  b.x += sign * (distance - first);
+}
+
 /** 地面可操作 / 落地状态自动面向对手；空中、出招中、受击中、翻滚中保持面向。 */
 function updateFacing(a: FighterState, b: FighterState): void {
+  if (a.x === b.x) return;
   const canTurn = (f: FighterState) => !f.airborne && (OPERABLE.has(f.state) || f.state === 'landing');
   if (canTurn(a)) a.facing = a.x <= b.x ? 1 : -1;
   if (canTurn(b)) b.facing = b.x <= a.x ? 1 : -1;

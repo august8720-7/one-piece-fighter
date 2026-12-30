@@ -1,0 +1,8 @@
+{
+  "Up": "KeyW", "Down": "KeyS", "Left": "KeyA", "Right": "KeyD",
+  "A": "KeyO", "B": "KeyP", "C": "KeyL", "D": "Semicolon",
+  "Roll": "Space", "Blowback": "KeyG",
+  "Skill1": "KeyY", "Skill2": "KeyU", "Skill3": "KeyI",
+  "Skill4": "KeyH", "Skill5": "KeyJ", "Skill6": "KeyK",
+  "Skill7": "KeyB", "Skill8": "KeyN", "Skill9": "KeyM"
+}

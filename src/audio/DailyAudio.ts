@@ -17,6 +17,8 @@ export class DailyAudio {
   private contactAt = -120;
   private speakers: [Speaker, Speaker] = [fresh(), fresh()];
 
+  constructor(private readonly canPlayVoice: (id: string) => boolean = () => true) {}
+
   reset(): void { this.tick = 0; this.contactAt = -120; this.speakers = [fresh(), fresh()]; }
   interrupt(): void { for (const speaker of this.speakers) { speaker.idle = 0; speaker.moving = 0; } }
 
@@ -52,7 +54,11 @@ export class DailyAudio {
       s.state = f.state; s.x = f.x; s.animationFrame = f.animationFrame;
     }
     candidates.sort((a, b) => this.speakers[a.player!].voiceAt - this.speakers[b.player!].voiceAt || a.player! - b.player!);
-    if (!voiceBusy && candidates[0]) cues.push(candidates[0]);
+    // An unavailable speaker never consumes the other fighter's turn or cooldown.
+    if (!voiceBusy) {
+      const ready = candidates.find(cue => this.canPlayVoice(cue.id));
+      if (ready) cues.push(ready);
+    }
     return cues;
   }
 }

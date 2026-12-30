@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnimeRuntimeManifest } from '../../src/render/animations';
 
@@ -80,18 +81,41 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+/** Register the synthetic files before loading the immutable delivery table, just like a real build. */
+async function fixtureDelivery() {
+  const files = new Map<string, string>();
+  const add = (source: string, name: string, body: string, contentType: string) => {
+    const sha256 = createHash('sha256').update(body).digest('hex');
+    const file = 'assets/delivery/' + name;
+    files.set(file, body);
+    delivery.records[source] = { file, sha256, bytes: Buffer.byteLength(body), source, sourceSha256: sha256, contentType };
+  };
+  const base = 'assets/characters/luffy/anime/';
+  add(base + 'runtime.json', 'fixture-runtime.json', JSON.stringify(bundle.runtime), 'application/json');
+  add(base + 'ui-0913.png', 'fixture-ui.bin', 'UI PNG bytes', 'image/png');
+  const fallback = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation((url, init) => {
+    const body = files.get(String(url));
+    return body ? Promise.resolve(new Response(body)) : fallback(url, init);
+  });
+  vi.resetModules();
+  return (await import('../../src/render/assets')).loadAnimeCharacters;
+}
+
 describe('candidate asset reloads', () => {
   it('uses one canonical namespace for an explicit DEV full preview instead of stale delivery base metadata', async () => {
     const state = fakeScene();
     vi.stubGlobal('window', { location: { search: '?rosterPreview=0929' } });
+    const load = await fixtureDelivery();
     const baseFetch = vi.mocked(fetch).getMockImplementation()!;
     const requested: string[] = [];
-    delivery.records['assets/characters/luffy/anime/runtime.json'] = {}; // Old delivery fast path must not win.
+    expect((await load(state.scene, ['luffy'])).ok).toBe(true);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url) === 'assets/delivery/fixture-runtime.json')).toBe(true);
     vi.mocked(fetch).mockImplementation(async (url, init) => {
       requested.push(String(url));
       return baseFetch(String(url).split('?')[0]!, init);
     });
-    expect((await loadAnimeCharacters(state.scene, ['luffy'], undefined, true)).ok).toBe(true);
+    expect((await load(state.scene, ['luffy'], undefined, true)).ok).toBe(true);
     expect(requested).toContain('assets/characters/luffy/anime/runtime.json?opfCanonical=1017');
     expect(requested).toContain('assets/characters/luffy/anime/atlas.json?opfCanonical=1017');
     expect(requested).toContain('assets/characters/luffy/anime/atlas.png?opfCanonical=1017');
@@ -125,18 +149,38 @@ describe('candidate asset reloads', () => {
 
   it('reuses a fully registered delivery version without fetching or decoding it again', async () => {
     const state = fakeScene();
-    const first = await loadAnimeCharacters(state.scene, ['luffy']);
-    // These markers exercise the version fast path; no network record is read.
-    delivery.records['assets/characters/luffy/anime/runtime.json'] = {};
-    delivery.records['assets/characters/luffy/anime/ui-0913.png'] = {};
+    const load = await fixtureDelivery();
+    const first = await load(state.scene, ['luffy']);
+    expect(first.ok).toBe(true);
+    const initial = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(initial).toContain('assets/delivery/fixture-runtime.json');
+    expect(initial).toContain('assets/delivery/fixture-ui.bin');
+    expect(requestedImages.length).toBeGreaterThan(0);
     expect(state.values.get(ANIME_INTERFACES)).toBeTruthy();
     vi.mocked(fetch).mockClear(); state.addAtlas.mockClear(); requestedImages.length = 0;
-    const second = await loadAnimeCharacters(state.scene, ['luffy']);
+    const second = await load(state.scene, ['luffy']);
     expect(second.ok).toBe(true);
     expect(second.assets.luffy).toBe(first.assets.luffy);
     expect(fetch).not.toHaveBeenCalled();
     expect(state.addAtlas).not.toHaveBeenCalled();
     expect(requestedImages).toHaveLength(0);
+  });
+
+  it('rebuilds a missing registered texture instead of trusting only the delivery version', async () => {
+    const state = fakeScene(), load = await fixtureDelivery();
+    const first = await load(state.scene, ['luffy']);
+    expect(first.ok).toBe(true);
+    const key = first.assets.luffy!.key;
+    expect(state.textures.delete(key)).toBe(true);
+    requestedImages.length = 0;
+    state.addAtlas.mockClear();
+    const again = await load(state.scene, ['luffy']);
+    expect(again.ok).toBe(true);
+    expect(again.assets.luffy).not.toBe(first.assets.luffy);
+    expect(again.assets.luffy!.key).toBe(key);
+    expect(state.textures.has(key)).toBe(true);
+    expect(state.addAtlas).toHaveBeenCalledOnce();
+    expect(requestedImages).toHaveLength(1);
   });
 
   it('joins background preparation during character selection without losing the other fighter', async () => {

@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { Btn, FightSim } from '../../src/core';
-import { akainuDef, luffyDef } from '../../src/characters';
-import { Dummy } from '../../src/ai/dummy';
+import { akainuDef, luffyDef, characters } from '../../src/characters';
+import { Dummy, guardLessonInput } from '../../src/ai/dummy';
 
 const mk = () => new FightSim({ p1: luffyDef, p2: akainuDef, seed: 9, introFrames: 0, roundTime: -1 });
 
 describe('Dummy', () => {
+  it('catches a retreating student on either side of all roster pairs with a legal, blockable move', () => {
+    for (const p1 of Object.values(characters)) for (const p2 of Object.values(characters)) for (const side of [0, 1] as const) {
+      const sim = new FightSim({ p1, p2, introFrames: 0, roundTime: -1 });
+      let time = 0;
+      while (time++ < 240) {
+        const action = guardLessonInput(sim, side);
+        sim.step(side ? { p1: Btn.Left, p2: action } : { p1: action, p2: Btn.Right });
+        if (sim.hits.length) break;
+      }
+      expect(sim.hits[0]?.kind, `${p1.id} vs ${p2.id}, dummy ${side}, step ${time}`).toBe('block');
+    }
+  });
   it('human 模式返回 null；stand 返回 0；crouch 返回 Down', () => {
     const sim = mk();
     const d = new Dummy();

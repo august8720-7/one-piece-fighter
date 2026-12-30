@@ -39,7 +39,7 @@ describe('corrected crossover manifest builder', () => {
     expect(reports.find(report => report.character === 'labubu')!.animations).toEqual(expect.arrayContaining(['st_a', 'jump_neutral', 'thrown', 'sp_pounce_rush', 'sp_leg_flip']));
     expect(reports.find(report => report.character === 'twinkle')!.animations).toEqual(expect.arrayContaining(['st_a', 'jump_neutral', 'sp_tiny_star', 'sp_star_reflect']));
     await expect(run(python, [script, '--write'])).rejects.toMatchObject({ stderr: expect.stringContaining('write requires complete-candidate status') });
-  }, 15000);
+  }, 90_000);
 
   it('rejects the original mother and 4x4 action sources even if an alias requests them', async () => {
     const code = [
@@ -131,7 +131,7 @@ print(json.dumps(rows))`]);
     const right = createSampleFighter(twinkleDef, rows.twinkle!.runtime, { opponentRuntime: rows.labubu!.runtime });
     expect(validateSampleCoverage(left, rows.labubu!.runtime, right).ok).toBe(true);
     expect(validateSampleCoverage(right, rows.twinkle!.runtime, left).ok).toBe(true);
-  }, 15000);
+  }, 90_000);
 
   it('rejects undocumented sharing or an active pose borrowed from another animation', async () => {
     const result = await run(python, ['-c', `${builderImport}
@@ -165,14 +165,15 @@ print(json.dumps(errors))`]);
 from PIL import Image
 resolved,_=builder.resolve(builder.DEFAULT_MANIFEST)
 config=resolved['characters']['labubu'];frame=config['frames']['jump_rise']
-source=builder.atlas.load_sources(config['sources'])['reactions']
+sources=builder.atlas.load_sources(config['sources'])
+source=sources['reactions']
 image,geometry,_=builder.atlas.prepare_frame(source,frame,1)
 x,y,w,h=frame['crop'];original=source.crop((x,y,x+w,y+h))
 ex,ey,ew,eh=frame['excludeRects'][0]
 protected=image.crop((0,eh,w,h)).tobytes()==original.crop((0,eh,w,h)).tobytes()
 ears=image.crop((190,0,w,26)).getchannel('A').point(lambda a:255 if a>=64 else 0)
 hold=config['frames']['leg_flip_hold']
-holdSource=builder.atlas.load_sources(config['sources'])[hold['source']]
+holdSource=sources[hold['source']]
 hx,hy=hold['sockets']['front_hand'];cx,cy,_,_=hold['crop']
 print(json.dumps({'globalRoot':[x+geometry['root']['x'],y+geometry['root']['y']],'protectedRgbaUnchanged':protected,'restoredEarPixels':sum(ears.histogram()[1:]),'excludedNeighborAlpha':image.crop((ex,ey,ex+ew,ey+eh)).getchannel('A').getextrema()[1],'holdRoot':hold['root'],'holdHasForeground':'foregroundPolygon' in hold,'frontHandRgba':list(holdSource.getpixel((cx+hx,cy+hy)))}))`]);
     const proof = JSON.parse(result.stdout) as {

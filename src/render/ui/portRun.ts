@@ -128,6 +128,7 @@ export class PortRecords {
   private readonly storage: PortStorage | null;
   private readonly entries = new Map<string, RecordEntry>();
   private last: string | null = null;
+  private writePending = false;
 
   constructor(storage: PortStorage | null) {
     this.storage = storage;
@@ -143,7 +144,9 @@ export class PortRecords {
   }
 
   select(hero: string): void {
-    if (!isId(hero) || hero === this.last) return;
+    if (!isId(hero)) return;
+    this.load();
+    if (hero === this.last && !this.writePending) return;
     this.last = hero;
     this.persist();
   }
@@ -156,6 +159,7 @@ export class PortRecords {
   }
 
   save(run: Run): { best: RecordEntry; streakRecord: boolean; timeRecord: boolean } {
+    this.load();
     const prev = this.get(run.hero);
     if (!isSavable(run)) return { best: prev, streakRecord: false, timeRecord: false };
     const streakRecord = run.wins > prev.wins;
@@ -163,13 +167,19 @@ export class PortRecords {
       run.wins === FOE_COUNT &&
       run.frames > 0 &&
       (prev.bestFrames === null || run.frames < prev.bestFrames);
-    if (!streakRecord && !timeRecord) return { best: prev, streakRecord, timeRecord };
+    if (!streakRecord && !timeRecord) {
+      if (this.writePending) this.persist();
+      return { best: prev, streakRecord, timeRecord };
+    }
     const wins = streakRecord ? run.wins : prev.wins;
     const bestFrames = timeRecord ? run.frames : prev.bestFrames;
     this.entries.set(run.hero, { wins, bestFrames });
     this.persist();
     return { best: { wins, bestFrames }, streakRecord, timeRecord };
   }
+
+  /** Merge progress from another tab when opening a menu or a bout. */
+  refresh(): void { this.load(); }
 
   private load(): void {
     if (this.storage === null) return;
@@ -183,12 +193,19 @@ export class PortRecords {
     }
     if (!isObject(parsed)) return;
     const last = own(parsed, 'last');
-    if (isId(last)) this.last = last;
+    if (isId(last) && !this.writePending) this.last = last;
     const records = own(parsed, 'records');
     if (!Array.isArray(records)) return;
+    // A different tab may have saved a better score since this instance opened.
+    // Only the first valid occurrence per hero in each snapshot is authoritative.
+    const seen = new Set<string>();
     for (const item of records as readonly unknown[]) {
       const stored = parseStored(item);
-      if (stored !== null && !this.entries.has(stored.hero)) {
+      if (stored === null || seen.has(stored.hero)) continue;
+      seen.add(stored.hero);
+      const prev = this.entries.get(stored.hero);
+      if (!prev || stored.entry.wins > prev.wins ||
+        (stored.entry.bestFrames !== null && (prev.bestFrames === null || stored.entry.bestFrames < prev.bestFrames))) {
         this.entries.set(stored.hero, stored.entry);
       }
     }
@@ -202,8 +219,9 @@ export class PortRecords {
     });
     try {
       this.storage.setItem(STORAGE_KEY, JSON.stringify({ last: this.last, records }));
+      this.writePending = false;
     } catch {
-      return;
+      this.writePending = true;
     }
   }
 }

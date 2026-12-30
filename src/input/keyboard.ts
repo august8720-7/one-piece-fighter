@@ -21,6 +21,7 @@ export class KeyboardInput {
   private readonly onDown: (e: KeyboardEvent) => void;
   private readonly onUp: (e: KeyboardEvent) => void;
   private readonly onBlur: () => void;
+  private readonly onVisibility = () => { if (document.hidden) this.clear(); };
 
   constructor(cfg: KeyConfig = loadKeyConfig()) {
     this.maps = [toKeyMap(cfg.p1), toKeyMap(cfg.p2)];
@@ -31,6 +32,7 @@ export class KeyboardInput {
     window.addEventListener('keydown', this.onDown);
     window.addEventListener('keyup', this.onUp);
     window.addEventListener('blur', this.onBlur);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibility);
   }
 
   setConfig(cfg: KeyConfig): void {
@@ -48,12 +50,19 @@ export class KeyboardInput {
     window.removeEventListener('keydown', this.onDown);
     window.removeEventListener('keyup', this.onUp);
     window.removeEventListener('blur', this.onBlur);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility);
   }
 
-  clear(): void {
-    this.keys.clear();
+  clear(preserveDirections = false): void {
+    this.lastCode = null;
+    const directions = Btn.Left | Btn.Right | Btn.Up | Btn.Down;
+    if (!preserveDirections) this.keys.clear();
+    else for (const [code, [p1, p2]] of this.keys) {
+      if ((p1 | p2) & directions) this.keys.set(code, [p1 & directions, p2 & directions]);
+      else this.keys.delete(code);
+    }
     this.previous = { p1: 0, p2: 0 };
-    this.held = [0, 0];
+    this.held = preserveDirections ? [this.held[0] & directions, this.held[1] & directions] : [0, 0];
     this.latched = [0, 0];
   }
 
@@ -61,7 +70,7 @@ export class KeyboardInput {
     return (e: KeyboardEvent): void => {
       // repeat 只表示键还按着，不能再写 held/latch。
       // 否则场景 flush 清掉按住的确认键后，下一次 repeat 会立刻再点一次（标题进菜单直接选中对战）。
-      if (down && e.repeat) return;
+      if (down && (e.repeat || isBrowserShortcut(e))) return;
       if (down) this.lastCode = e.code;
       const b1 = this.maps[0][e.code];
       const b2 = this.maps[1][e.code];
@@ -105,4 +114,11 @@ export class KeyboardInput {
     this.lastCode = null;
     return c;
   }
+}
+
+/** A modifier may itself be a configured action. Never intercept browser chords or lose their keyups. */
+export function isBrowserShortcut(event: KeyboardEvent): boolean {
+  return (event.ctrlKey && !event.code.startsWith('Control'))
+    || (event.altKey && !event.code.startsWith('Alt'))
+    || (event.metaKey && !event.code.startsWith('Meta'));
 }

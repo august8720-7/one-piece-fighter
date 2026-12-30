@@ -449,6 +449,32 @@ describe('PortRecords', () => {
     expect(records.get('f1')).toEqual({ wins: 5, bestFrames: null });
   });
 
+  it('retains a local selection after a failed write, merges other heroes, then retries on selection', () => {
+    const source = memoryStorage();
+    const other = new PortRecords(source);
+    other.select('f1');
+    let denied = true;
+    const local = new PortRecords({
+      getItem: key => source.getItem(key),
+      setItem: (key, value) => {
+        if (denied) throw new Error('quota');
+        source.setItem(key, value);
+      },
+    });
+    local.select('f3');
+    local.save(runOf('f3', 5, 2500));
+    other.save(runOf('f1', 4, 2000));
+    local.refresh();
+    expect(local.lastHero(ROSTER)).toBe('f3');
+    expect(local.get('f1').wins).toBe(4);
+    denied = false;
+    local.select('f3');
+    const reopened = new PortRecords(source);
+    expect(reopened.lastHero(ROSTER)).toBe('f3');
+    expect(reopened.get('f3').wins).toBe(5);
+    expect(reopened.get('f1').wins).toBe(4);
+  });
+
   it('plays a full run into the records', () => {
     const records = new PortRecords(memoryStorage());
     let run = startRun(records.lastHero(ROSTER), ROSTER);

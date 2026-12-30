@@ -1,4 +1,8 @@
 import Phaser from 'phaser';
+import { installEdgeMasks } from './anime/edgeMasks';
+import { measureDrawingExtents } from './anime/groundContact';
+import { contactPage } from './anime/contactPages';
+import { decodeSheet, registerSheet, sheetHeight, sheetWidth, type Sheet } from './anime/decodeSheet';
 import { animeAtlasPages, isAnimeRuntimeManifest, validateAnimeRuntimeManifest, type AnimeRuntimeManifest } from './animations';
 import { GEAR5_ASSET_BASE, gear5ResourceKey, validateGear5BaseRuntime, validateGear5Runtime } from './anime/formAssets';
 import { characters } from '@characters/index';
@@ -23,7 +27,7 @@ export const SPRITE_SOURCES = 'spriteSources';
 export type SpriteSources = Record<string, 'atlas' | 'placeholder' | null>;
 export const ANIME_CHARACTERS = 'animeCharacters';
 export const ANIME_ERRORS = 'animeErrors';
-export interface AnimeCharacterAsset { key: string; runtime: AnimeRuntimeManifest; frameTextures?: Record<string, string>; uiKey?: string; deliveryVersion?: string; forms?: Partial<Record<'gear5', AnimeCharacterAsset>> }
+export interface AnimeCharacterAsset { key: string; runtime: AnimeRuntimeManifest; frameTextures?: Record<string, string>; contactKey?: string; uiKey?: string; deliveryVersion?: string; forms?: Partial<Record<'gear5', AnimeCharacterAsset>> }
 export type AnimeCharacterAssets = Record<string, AnimeCharacterAsset>;
 export const ANIME_LOAD_RESULT = 'animeLoadResult';
 export type AssetErrorCode = 'unavailable' | 'timeout' | 'invalid' | 'decode' | 'integrity' | 'texture';
@@ -194,7 +198,10 @@ export async function loadAnimeCharacters(scene: Phaser.Scene, ids: readonly str
       // not a frozen delivery runtime that predates the awakening aliases.
       const canonical = canonicalAnimePreview(fullPreview);
       const previous = previousAssets[id];
+      const contact = contactPage(id);
       if (!canonical && deliveryRecord(`assets/characters/${id}/anime/runtime.json`) && previous?.deliveryVersion === DELIVERY_VERSION
+        && (!previous.contactKey || (contact && scene.textures.exists(previous.contactKey)
+          && Object.keys(contact.frames).every(name => scene.textures.get(previous.contactKey!).has(name))))
         && Object.keys(previous.runtime.attachments).every(name => {
           const key = previous.frameTextures?.[name] ?? previous.key;
           return scene.textures.exists(key) && scene.textures.get(key).has(name);
@@ -306,14 +313,15 @@ export function gear5AssetIssues(scene: Phaser.Scene, base: AnimeCharacterAsset 
 /** Build FighterView's immutable form-aware presentation from an installed asset. */
 export function animeCharacterPresentation(asset: AnimeCharacterAsset): import('./animations').CharacterPresentation {
   return { ...asset.runtime, ...(asset.frameTextures ? { frameTextures: asset.frameTextures } : {}),
+    ...(asset.contactKey ? { attachments: { ...asset.runtime.attachments, ...contactPage(asset.runtime.characterId)?.attachments } } : {}),
     forms: Object.fromEntries(Object.entries(asset.forms ?? {}).map(([id, form]) => [id,
       { ...form.runtime, key: form.key, ...(form.frameTextures ? { frameTextures: form.frameTextures } : {}) }])) };
 }
 
-function validateFormAlpha(image: HTMLImageElement, atlas: AtlasData): void {
+function validateFormAlpha(image: Sheet, atlas: AtlasData): void {
   const canvas = document.createElement('canvas');
-  canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
-  const context = canvas.getContext('2d');
+  canvas.width = sheetWidth(image); canvas.height = sheetHeight(image);
+  const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new AssetLoadError('decode', '无法核验五档图集透明通道');
   context.drawImage(image, 0, 0);
   const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -344,19 +352,31 @@ async function loadAnimeBundle(scene: Phaser.Scene, id: string, downloads: Asset
       const value: unknown = await downloads.read(animeBundleReadUrl(`${base}runtime.json`, canonical), response => response.json());
       const invalid = form ? validateGear5Runtime(value, characters[id]!) : validateAnimeRuntimeManifest(value, characters[id]?.moves);
       if (invalid.length || !isAnimeRuntimeManifest(value) || value.characterId !== id) throw new AssetLoadError('invalid', invalid[0] ?? '人物配置身份不匹配');
-      const [pageResult, uiResult] = await Promise.allSettled([settleAll(animeAtlasPages(value).map(async page => {
+      const contact = form || canonical ? undefined : contactPage(id);
+      const calibration = contact && deliveryRecord(base + 'runtime.json')?.sha256 === contact.runtime;
+      if (calibration && !Object.entries(contact.anchors).every(([name, root]) =>
+        value.attachments[name]?.root.x === root.x && value.attachments[name]?.root.y === root.y)) {
+        throw new AssetLoadError('integrity', '近身动作和角色站位不符');
+      }
+      const [pageResult, uiResult, contactResult] = await Promise.allSettled([settleAll(animeAtlasPages(value).map(async page => {
         const [atlas, { image, imageHash }] = await settleAll([
-          fetchAtlas(animeBundleReadUrl(`${base}${page.data}`, canonical), id, false, downloads, form ? value.formEvidence!.atlasHashes[page.data] : undefined), fetchAnimeImage(animeBundleReadUrl(`${base}${page.image}`, canonical), downloads),
+          fetchAtlas(animeBundleReadUrl(`${base}${page.data}`, canonical), id, false, downloads, form ? value.formEvidence!.atlasHashes[page.data] : undefined),
+          fetchAnimeImage(animeBundleReadUrl(`${base}${page.image}`, canonical), downloads, true),
         ]);
-        if (image.naturalWidth > 4096 || image.naturalHeight > 4096) throw new AssetLoadError('texture', `人物图集单页超过 4096：${page.id}`);
-        if ((page.width !== undefined && image.naturalWidth !== page.width) || (page.height !== undefined && image.naturalHeight !== page.height)) throw new AssetLoadError('invalid', `人物分页尺寸不匹配：${page.id}`);
+        if (sheetWidth(image) > 4096 || sheetHeight(image) > 4096) throw new AssetLoadError('texture', `人物图集单页超过 4096：${page.id}`);
+        if ((page.width !== undefined && sheetWidth(image) !== page.width) || (page.height !== undefined && sheetHeight(image) !== page.height)) throw new AssetLoadError('invalid', `人物分页尺寸不匹配：${page.id}`);
         if (form && imageHash !== value.formEvidence!.atlasHashes[page.image]) throw new AssetLoadError('integrity', `五档图集图像哈希不匹配：${page.id}`);
         return { page, atlas, image, imageHash };
-      })), form ? Promise.resolve(undefined) : loadInterface(scene, id, downloads, canonical)]);
+      })), form ? Promise.resolve(undefined) : loadInterface(scene, id, downloads, canonical),
+        calibration ? fetchAnimeImage(contact.file, downloads, true) : Promise.resolve(undefined)]);
       // Do not announce a retryable result while the parallel UI decode still
       // holds object URLs or can deliver a late completion into the next load.
       if (pageResult.status === 'rejected') throw pageResult.reason;
       if (uiResult.status === 'rejected') throw uiResult.reason;
+      if (contactResult.status === 'rejected') throw contactResult.reason;
+      const extension = contactResult.value;
+      if (extension && (!contact || extension.imageHash !== contact.sha256 || sheetWidth(extension.image) !== contact.width ||
+        sheetHeight(extension.image) !== contact.height)) throw new AssetLoadError('integrity', '近身动作图集与已核对的版本不符');
       const pages = pageResult.value;
       const uiKey = uiResult.value;
       // Page files must not inject or shadow a frame assigned elsewhere. Validate the
@@ -371,7 +391,7 @@ async function loadAnimeBundle(scene: Phaser.Scene, id: string, downloads: Asset
         const loaded = pages.find(entry => entry.page.id === pageId);
         const frame = loaded?.atlas.frames[name]?.frame;
         const image = loaded?.image;
-        if (!frame || !image || frame.x + frame.w > image.naturalWidth || frame.y + frame.h > image.naturalHeight
+        if (!frame || !image || frame.x + frame.w > sheetWidth(image) || frame.y + frame.h > sheetHeight(image)
           || frame.w !== geometry.size.width || frame.h !== geometry.size.height) throw new AssetLoadError('invalid', `动作帧不完整：${name}`);
       }
       if (form) for (const { image, atlas } of pages) validateFormAlpha(image, atlas);
@@ -380,15 +400,39 @@ async function loadAnimeBundle(scene: Phaser.Scene, id: string, downloads: Asset
       const identity = await sha256(JSON.stringify([value, pages.map(({ page, atlas, imageHash }) => [page.id, atlas, imageHash])]));
       const frameTextures: Record<string, string> = {};
       let key = '';
-      for (const { page, atlas, image } of pages) {
+      for (const { page, atlas, image, imageHash } of pages) {
         const pageKey = `${id}-anime-${form ? 'gear5-' : ''}${identity}${page.id === 'p0' ? '' : `-${page.id}`}`;
-        const texture = scene.textures.exists(pageKey) ? scene.textures.get(pageKey) : scene.textures.addAtlas(pageKey, image, atlas);
+        const texture = registerSheet(scene.textures, pageKey, image, atlas);
         if (!texture) throw new AssetLoadError('texture', `人物纹理注册失败：${page.id}`);
         texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
         if (page.id === 'p0') key = pageKey;
         for (const name of Object.keys(atlas.frames)) frameTextures[name] = pageKey;
+        measureDrawingExtents(image, atlas.frames, value.attachments);
+        const record = deliveryRecord(base + page.image);
+        if (record && !form && record.sha256 === imageHash) {
+          installEdgeMasks(scene.textures, pageKey, image, atlas.frames, record.sourceSha256, frameTextures);
+        }
       }
-      return { key, runtime: value, frameTextures, ...(uiKey ? { uiKey } : {}), deliveryVersion: DELIVERY_VERSION };
+      let contactKey: string | undefined;
+      if (extension && contact) {
+        contactKey = key + '-contact-' + contact.sha256;
+        const names = Object.keys(contact.frames);
+        const atlas = presentationAtlas(contact, extension.image, names);
+        if (names.some(name => name in frameTextures || !name.startsWith(id + '/') ||
+            contact.attachments[name]?.size.width !== atlas.frames[name]!.frame.w ||
+            contact.attachments[name]?.size.height !== atlas.frames[name]!.frame.h)) {
+          throw new AssetLoadError('invalid', '近身动作与角色、尺寸或正式姿势不匹配');
+        }
+        registerSheet(scene.textures, contactKey, extension.image, atlas);
+        try { validatePresentationTexture(scene, contactKey, names); }
+        catch (error) {
+          if (scene.textures.exists(contactKey)) scene.textures.remove(contactKey);
+          throw error;
+        }
+        measureDrawingExtents(extension.image, atlas.frames, contact.attachments);
+        for (const name of names) frameTextures[name] = contactKey;
+      }
+      return { key, runtime: value, frameTextures, ...(contactKey ? { contactKey } : {}), ...(uiKey ? { uiKey } : {}), deliveryVersion: DELIVERY_VERSION };
 }
 
 class AssetLoadError extends Error {
@@ -453,12 +497,17 @@ async function fetchAnimeInterface(id: string, downloads: AssetDownloads, canoni
 }
 
 /** Fetch the exact bytes used for both decoding and the immutable candidate texture key. */
-async function fetchAnimeImage(url: string, downloads: AssetDownloads): Promise<{ image: HTMLImageElement; imageHash: string }> {
+async function fetchAnimeImage(url: string, downloads: AssetDownloads): Promise<{ image: HTMLImageElement; imageHash: string }>;
+async function fetchAnimeImage(url: string, downloads: AssetDownloads, sheet: true): Promise<{ image: Sheet; imageHash: string }>;
+async function fetchAnimeImage(url: string, downloads: AssetDownloads, sheet = false): Promise<{ image: Sheet; imageHash: string }> {
   // Keep arrayBuffer: some embedded Chromium hosts fail large response.blob().
   const bytes = await downloads.read(url, response => response.arrayBuffer());
   const delivery = deliveryRecord(url);
   const imageHash = delivery?.sha256 ?? await sha256(bytes);
-  const objectUrl = URL.createObjectURL(new Blob([bytes], { type: delivery?.contentType ?? (url.endsWith('.webp') ? 'image/webp' : 'image/png') }));
+  const blob = new Blob([bytes], { type: delivery?.contentType ?? (url.endsWith('.webp') ? 'image/webp' : 'image/png') });
+  const surface = sheet && delivery ? await decodeSheet(blob, REQUEST_TIMEOUT) : null;
+  if (surface) return { image: surface, imageHash };
+  const objectUrl = URL.createObjectURL(blob);
   try { return { image: await fetchImage(objectUrl), imageHash }; }
   finally { URL.revokeObjectURL(objectUrl); }
 }
@@ -491,7 +540,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function presentationAtlas(value: unknown, image: HTMLImageElement, requiredFrames: readonly string[]): AtlasData {
+function presentationAtlas(value: unknown, image: Sheet, requiredFrames: readonly string[]): AtlasData {
   if (!isRecord(value) || !isRecord(value.frames) || !Object.keys(value.frames).length) throw new AssetLoadError('invalid', '技能图集没有合法帧表');
   for (const name of requiredFrames) if (!Object.hasOwn(value.frames, name)) throw new AssetLoadError('invalid', `技能图集缺少必需帧：${name}`);
   for (const [name, entry] of Object.entries(value.frames)) {
@@ -499,7 +548,7 @@ function presentationAtlas(value: unknown, image: HTMLImageElement, requiredFram
     const f = entry.frame;
     const dimensions = [f.x, f.y, f.w, f.h];
     if (!dimensions.every(Number.isInteger) || (f.x as number) < 0 || (f.y as number) < 0 || (f.w as number) <= 0 || (f.h as number) <= 0
-      || (f.x as number) + (f.w as number) > image.naturalWidth || (f.y as number) + (f.h as number) > image.naturalHeight) {
+      || (f.x as number) + (f.w as number) > sheetWidth(image) || (f.y as number) + (f.h as number) > sheetHeight(image)) {
       throw new AssetLoadError('invalid', `技能图集帧坐标非法或越界：${name}`);
     }
     // The delivered FX pack is unrotated/untrimmed. Reject metadata that would
@@ -512,7 +561,7 @@ function presentationAtlas(value: unknown, image: HTMLImageElement, requiredFram
     }
   }
   if (value.meta !== undefined && (!isRecord(value.meta) || (value.meta.size !== undefined && (!isRecord(value.meta.size)
-    || value.meta.size.w !== image.naturalWidth || value.meta.size.h !== image.naturalHeight)))) throw new AssetLoadError('invalid', '技能图集图片尺寸与元数据不符');
+    || value.meta.size.w !== sheetWidth(image) || value.meta.size.h !== sheetHeight(image))))) throw new AssetLoadError('invalid', '技能图集图片尺寸与元数据不符');
   return value as unknown as AtlasData;
 }
 

@@ -37,6 +37,10 @@ export interface AudioCue {
   note?: string;
   /** Finish meaningful words before an equal/lower-priority new utterance. Hurt/KO may still interrupt. */
   preserveSentence?: boolean;
+  /** A full voiced move can finish over ordinary contact. Losing or changing scenes always interrupts. */
+  finishThroughHit?: boolean;
+  /** Alternate recorded takes across bouts, even when other combat sounds are reset. */
+  rotateAcrossRounds?: boolean;
 }
 
 export type CueCatalog = Record<string, AudioCue>;
@@ -57,6 +61,8 @@ export interface FightAudioEvent {
   counter?: boolean;
   defenderId?: string;
   defenderPlayer?: 0 | 1;
+  /** KO will provide its own vocal reaction on the same frame. */
+  finalContact?: boolean;
   projectileKind?: string;
   endReason?: ProjectileEndReason;
 }

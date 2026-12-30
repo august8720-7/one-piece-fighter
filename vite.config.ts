@@ -3,6 +3,8 @@ import { fileURLToPath, URL } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { menuPreloadFiles } from './scripts/menuPreload';
+import { readSevenVoiceBuild } from './scripts/sevenVoiceBuild';
+import crewLineup from './src/characters/crewLineup.json';
 import { resolveDeliveryRecords, type DeliveryDefinition } from './src/render/deliveryFormats';
 import { stageAudioAllowed1020, stageVoiceFileAllowed1020, withNonvoicePolicy1020 } from './src/audio/nonvoicePolicy1020';
 
@@ -60,8 +62,14 @@ export function readBuildAudio(root: URL, selected: readonly string[]) {
 }
 
 export default defineConfig(({ mode }) => {
+  const crew = mode === 'grand-line';
+  const local = mode === 'local-voices' || crew
+    ? readSevenVoiceBuild(new URL('./', import.meta.url), process.env.OPF_VOICE_PACK ?? (crew ? crewLineup.baseVoicePack : 'pack02'),
+      crew ? process.env.OPF_CREW_PACK ?? 'cast07' : undefined) : null;
+  const deliveryBuild = mode === 'delivery' || !!local;
   let audioSnapshot: ReturnType<typeof readBuildAudio> | null = null;
   const buildAudio = (root: URL, ids: string[]) => {
+    if (local) return local.audio;
     if (!audioSnapshot) audioSnapshot = readBuildAudio(root, ids);
     const current = (file: string) => createHash('sha256').update(readFileSync(new URL(file, root))).digest('hex');
     if (current('src/audio/semanticDialogue1017.json') !== audioSnapshot.sha256 || current('src/audio/sampleManifest.json') !== audioSnapshot.baseSha256) throw new Error('Audio manifest changed during build; retry from a stable snapshot');
@@ -69,19 +77,19 @@ export default defineConfig(({ mode }) => {
   };
   return ({
   base: './',
-  publicDir: mode === 'delivery' ? false : 'public',
-  plugins: mode === 'delivery' ? [{
+  publicDir: deliveryBuild ? false : 'public',
+  plugins: deliveryBuild ? [local?.plugin, {
     name: 'verified-delivery-assets',
     buildStart() {
       const root = new URL('./', import.meta.url);
-      const ui = JSON.parse(readFileSync(new URL('src/render/anime/uiArtManifest.json', root), 'utf8'));
+      const ui = local?.ui ?? JSON.parse(readFileSync(new URL('src/render/anime/uiArtManifest.json', root), 'utf8'));
       // Freeze before Rollup reads the imported JSON, not only when HTML is emitted.
       buildAudio(root, Object.keys(ui.characters));
     },
     transformIndexHtml() {
       const root = new URL('./', import.meta.url);
-      const delivery = JSON.parse(readFileSync(new URL('src/render/deliveryManifest.json', root), 'utf8'));
-      const ui = JSON.parse(readFileSync(new URL('src/render/anime/uiArtManifest.json', root), 'utf8'));
+      const delivery = local?.delivery ?? JSON.parse(readFileSync(new URL('src/render/deliveryManifest.json', root), 'utf8'));
+      const ui = local?.ui ?? JSON.parse(readFileSync(new URL('src/render/anime/uiArtManifest.json', root), 'utf8'));
       const audio = buildAudio(root, Object.keys(ui.characters));
       const menuRoster = new Set(Object.keys(ui.characters));
       const menuAudio = Object.entries(audio.cues).filter(([id]) => id === 'menu_move' || id === 'menu_confirm'
@@ -96,18 +104,26 @@ export default defineConfig(({ mode }) => {
     generateBundle() {
       const root = new URL('./', import.meta.url);
       const readJson = (path: string) => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
-      const delivery = readJson('src/render/deliveryManifest.json') as { version: string; records: Record<string, DeliveryDefinition> };
+      const delivery = local?.delivery ?? readJson('src/render/deliveryManifest.json') as { version: string; records: Record<string, DeliveryDefinition> };
       for (const [logical, record] of Object.entries(delivery.records)) {
+        if (local?.files.has(record.file)) continue; // Owner, complete bank, and raw bytes verified by readSevenVoiceBuild.
         if (!stageVoiceFileAllowed1020(logical) || !stageVoiceFileAllowed1020(record.source)) throw new Error(`Deferred character voice in delivery: ${logical}`);
       }
       resolveDeliveryRecords(delivery.records, 'webp');
-      const ui = readJson('src/render/anime/uiArtManifest.json');
+      const ui = local?.ui ?? readJson('src/render/anime/uiArtManifest.json');
       const audio = buildAudio(root, Object.keys(ui.characters));
       verifySemanticDeliveryRecords(delivery.records, audio.checks);
       const files = new Set<string>();
-      for (const record of Object.values(delivery.records).flatMap(item => item.avif ? [item, item.avif] : [item])) {
+      const pages = [readJson('src/render/anime/contactAtlas.json'), readJson('src/render/anime/magmaAtlas.json')];
+      for (const [page, id, material] of [[pages[0], 'luffy', 'rubber'], [pages[1], 'akainu', 'magma']]) {
+        if (page.runtime !== delivery.records[`assets/characters/${id}/anime/runtime.json`]?.sha256 ||
+          page.file !== 'assets/delivery/' + material + '-contact-' + page.sha256.slice(0, 20) + '.webp') {
+          throw new Error('The close-contact page is not bound to the selected runtime');
+        }
+      }
+      for (const record of [...Object.values(delivery.records).flatMap(item => item.avif ? [item, item.avif] : [item]), ...pages]) {
         if (!/^assets\/delivery\/[a-z0-9-]+\.(webp|avif|json|bin|ogg)$/.test(record.file)) throw new Error('Unsafe delivery path');
-        const source = readFileSync(new URL(`public/${record.file}`, root));
+        const source = local?.files.get(record.file) ?? readFileSync(new URL(`public/${record.file}`, root));
         if (source.length !== record.bytes || createHash('sha256').update(source).digest('hex') !== record.sha256) throw new Error(`Delivery asset changed: ${record.file}`);
         if (!files.has(record.file)) this.emitFile({ type: 'asset', fileName: record.file, source });
         files.add(record.file);
@@ -119,7 +135,7 @@ export default defineConfig(({ mode }) => {
         files.add(file);
       }
       buildAudio(root, Object.keys(ui.characters));
-      this.emitFile({ type: 'asset', fileName: 'delivery-build.json', source: JSON.stringify({ version: delivery.version, files: [...files].sort(), semanticDialogue: { sha256: audio.sha256, baseSha256: audio.baseSha256 } }) });
+      this.emitFile({ type: 'asset', fileName: 'delivery-build.json', source: JSON.stringify({ version: delivery.version, files: [...files].sort(), semanticDialogue: { sha256: audio.sha256, baseSha256: audio.baseSha256 }, ...(local && { localVoicePack: local.packSha }) }) });
     },
   }] : [],
   resolve: {
@@ -133,6 +149,8 @@ export default defineConfig(({ mode }) => {
   server: {
     port: 5173,
     open: false,
+    // Playable packages contain a running Windows executable. Never watch their locks or QA captures.
+    watch: { ignored: ['**/.local-releases/**'] },
   },
   build: {
     target: 'es2022',

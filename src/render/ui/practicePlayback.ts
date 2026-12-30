@@ -18,7 +18,7 @@ export class PracticePlayback {
   }
 
   /** Count only the target move of the current attempt. Throw latches and chip aren't hits. */
-  step(sim: FightSim, session: RolePracticeSession): void {
+  step(sim: FightSim, session: RolePracticeSession, skillSpeaking = false): void {
     const { fighters, frame, projectiles, phase } = sim.state;
     const target = session.practice.moveId;
     const player = fighters[0];
@@ -48,7 +48,10 @@ export class PracticePlayback {
     const settled = fighters.every(f => !f.airborne && !f.hitstop
       && (f.state === 'idle' || f.state === 'crouch' || f.state === 'ko'));
     // Let the whole kick, release or return projectile play. Never trap the UI on an unending state.
-    this.finishing = phase === 'fight' && elapsed < 150 &&
-      (elapsed < (session.status === 'passed' ? 42 : 15) || frame - this.lastHit < 24 || !settled || projectiles.length > 0);
+    const motion = elapsed < 150 && (elapsed < (session.status === 'passed' ? 42 : 15)
+      || frame - this.lastHit < 24 || !settled || projectiles.length > 0);
+    // A stuck output device cannot keep an already completed drill on screen indefinitely.
+    const voice = session.status === 'passed' && skillSpeaking && elapsed < 210;
+    this.finishing = phase === 'fight' && (motion || voice);
   }
 }

@@ -3,6 +3,23 @@ import { Btn, Rng, SUBPIXEL, type FightSim, type PlayerIndex } from '@core/index
 export const DUMMY_MODES = ['human', 'stand', 'crouch', 'jump', 'block', 'tech', 'attack', 'random'] as const;
 export type DummyMode = (typeof DUMMY_MODES)[number];
 
+/** Approach the retreating trainee using ordinary directional inputs only. */
+export function guardLessonInput(sim: FightSim, player: PlayerIndex): number {
+  const me = sim.state.fighters[player], target = sim.state.fighters[1 - player]!;
+  if (!['idle', 'walk_fwd', 'walk_back', 'dash'].includes(me.state)) return 0;
+  const gap = Math.abs(me.x - target.x) / SUBPIXEL;
+  const minimum = (me.def.pushboxStand[2] + target.def.pushboxStand[2]) / 2;
+  if (gap <= minimum + 3) {
+    const jab = me.def.moves.find(move => move.id === 'st_a');
+    const reach = Math.max(0, ...(jab?.frames.flatMap(frame => frame.hitboxes?.map(b => b[0] + b[2]) ?? []) ?? []));
+    // A crouching light punch reaches farther for the short-armed fighter. Both are stand-blockable.
+    return reach < minimum + 2 ? Btn.Down | Btn.A : Btn.A;
+  }
+  // Legal double tap. A normal walk can be slower than the player's back walk.
+  if (me.state === 'walk_fwd' && me.stateFrame === 0) return 0;
+  return me.x < target.x ? Btn.Right : Btn.Left;
+}
+
 /**
  * 训练木桩：根据模式产生一名玩家的输入位图。
  * 只读取世界状态、只输出输入，不直接改 core（AGENTS.md 目录约定）。

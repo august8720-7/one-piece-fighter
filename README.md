@@ -1,21 +1,43 @@
 # One Piece Fighter
 
-## 七人版源码 · 港口连战
+## 21 人电脑版 v017
 
-[在线试玩六人版](https://august8720-7.github.io/one-piece-fighter/) ｜ [港口连战玩法](docs/港口连战1213.md) ｜ [角色练习](docs/三人实战打磨1212.md) ｜ [功能手册](docs/项目功能手册.md)
+[打开游戏](https://august8720-7.github.io/one-piece-fighter/) ｜ [青雉对凯多](https://august8720-7.github.io/one-piece-fighter/?art=anime&scope=full&quality=high&mode=training&p1=aokiji&p2=kaido&arena=forge) ｜ [21 人出招表和连招](docs/controls-v017.md)
 
-七人版加入山治。首页按两次 Enter 即可开战，连续挑战其余六位对手。落败后可以单独复练这一场，练习结果不计入连胜。按 K 进入更多模式，在角色练习中选路飞、山治或赤犬，按 F3 练连招。
+按回车进入港口连战。21 位角色各有九招，七张地图可左右推进。v017 加入全员大招和五档觉醒的全场特效，强化了蓄势、命中、冻结和破冰的表现。
 
-仓库包含游戏源码、配置、测试和原创港口菜单背景。正式人物图集、原图、音频、完整运行包和旧版本归档保留在本地。只克隆仓库可以检查代码、构建前端并运行下列逻辑测试。完整对局、素材校验、交付构建及根目录的启动器需要相应的本地资源包。
+| 操作 | 默认按键 |
+| --- | --- |
+| 移动、跳跃、蹲下 | A / D、W、S |
+| 九个技能 | Y U I / H J K / B N M |
+| 轻拳、轻脚、重拳、重脚 | O、P、L、分号 |
+| 翻滚、吹飞 | 空格、G |
+| 试听台词、练连招 | F2、F3 |
+
+试试青雉。贴身按 J 冻住对手，看到 U 变蓝就按 U 破冰。拉开距离后按 M 发动冰河时代。
+
+本版有 427 段人物语音。第三排七人的 126 段日语配音为合成语音。角色招式参考和本作演绎见出招表。
+
+### 运行与开发
+
+网页试玩直接打开上方链接。完整运行文件位于 [gh-pages 分支](https://github.com/august8720-7/one-piece-fighter/tree/gh-pages)。如需离线试玩，可预先下载该分支，在含有 index.html 的目录运行以下命令，再访问 http://127.0.0.1:8000/ 。
+
+```sh
+python -m http.server 8000 --bind 127.0.0.1
+```
+
+main 分支提供源码、测试与构建脚本。正式打包还需要本地制作素材及校验记录。以下命令可检查源码和运行短回放。
 
 ```sh
 npm ci
 npm run typecheck
-npm test -- tests/render/portRun.test.ts tests/render/portInsight.test.ts tests/render/portFlow.test.ts tests/render/comboPractice.test.ts tests/render/motionPresentation.test.ts
+node scripts/qaReplay.mjs --quick
 npm run build
 ```
 
-以下按版本保留历史说明。
+[经典版](https://august8720-7.github.io/one-piece-fighter/v1/) ｜ [2.0](https://august8720-7.github.io/one-piece-fighter/v2/)
+
+## 历史版本
 
 ## 本地七人版 · 2026-12-12
 
